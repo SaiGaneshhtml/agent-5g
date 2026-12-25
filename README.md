@@ -1,0 +1,147 @@
+# Agent 5G
+
+An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
+
+> **Status: planning.** The code is not written yet. This page describes how it will work.
+
+## The problem
+
+When part of an app goes down, a developer has to notice it, open the logs, find the real cause, remember the right command and check that it worked. Agent 5G does those steps and leaves one decision to a person: fix it or not.
+
+## What it watches
+
+| Part | Example of a problem |
+|---|---|
+| Website | The page does not open |
+| API | It answers 500 or 504, or not at all |
+| Database | It has stopped, so nobody can sign in |
+| Docker containers | One has stopped or keeps crashing |
+
+It is a standalone app. To watch another app you add one settings file. The watched app's code does not change.
+
+## How it works
+
+```mermaid
+flowchart TD
+  A[Watch every 10 seconds] --> B{Failed twice in a row?}
+  B -->|No| A
+  B -->|Yes| C[Collect status and logs]
+  C --> D[AI finds the cause and shows proof]
+  D --> E{Developer decides}
+  E -->|Run it myself| F[Copy the command]
+  E -->|Fix it for me| G[Agent runs the safe action]
+  E -->|Later| H[Remind once]
+  F --> I[Check again]
+  G --> I
+  I -->|Working| J[Save in the diary]
+  I -->|Still broken after 2 tries| K[Stop and ask for help]
+```
+
+AI is used only to find the cause. Watching, fixing and checking are normal code, so basic alerts still work if the AI is unavailable.
+
+## Example
+
+The database of an online shop stops at 2:10 PM.
+
+> **Agent:** The database has stopped, so customers cannot sign in.
+> Proof: the `db` container exited at 2:10 PM, and the API reports "database down".
+> You can run `docker compose start db`, or I can do it for you.
+>
+> **Developer:** Fix it for me.
+>
+> **Agent:** Done. The database is running and the API check passes.
+
+The API was failing too, but the agent blames only the database, because that is the real cause.
+
+## Adding an app
+
+One file for each app. This is the planned format:
+
+```yaml
+name: My shop
+project: my-shop          # the Docker Compose project name
+
+services:
+  - name: db
+    label: Database
+
+  - name: api
+    label: API
+    url: http://localhost:8080/api/health
+    needs: [db]
+
+  - name: web
+    label: Website
+    url: http://localhost:8080
+```
+
+## Safety rules
+
+- Every fix needs a yes from a signed-in person. A yes is for one fix and expires after 10 minutes.
+- The AI chooses from a short list of safe actions. It never writes a command.
+- It can only start or restart containers listed in the settings file.
+- It never deletes anything, and never changes data, passwords or settings.
+- Passwords and keys are removed from logs before the AI sees them.
+- Text inside logs is information, never an instruction.
+- Code checks that the proof the AI gives really exists.
+- It says "not sure" when it is not sure.
+
+## Why it is agentic AI
+
+The AI is not given one fixed prompt. It decides which tool to use next, reads the result, and repeats until it can explain the cause.
+
+| Tool | What it does |
+|---|---|
+| `check_health` | Tests a website or API address |
+| `get_status` | Reads a container's state |
+| `read_logs` | Reads recent log lines |
+| `search_diary` | Finds similar past problems (stage 5) |
+| `propose_fix` | Suggests a safe action, then waits for a yes |
+
+## Technology
+
+| Part | Choice |
+|---|---|
+| Agent | Python, LangGraph, LangChain |
+| AI model | Gemini API. The model can be changed in one place |
+| Answer format | Pydantic |
+| Server | FastAPI |
+| Docker | Docker SDK for Python |
+| Diary | SQLite, so it works when the watched database is down |
+| Screen | React and TypeScript |
+
+## Stages
+
+- [ ] **1. Watch:** checks and a page with a green or red card for each part
+- [ ] **2. Explain:** the AI reads the logs and explains the cause with proof
+- [ ] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
+- [ ] **4. Robot:** a small animated helper that shows what the agent is doing
+- [ ] **5. Remember:** search past problems and setup guides (RAG)
+- [ ] **6. Prove it:** published test results, a second app and a demo video
+
+Stages 1 to 3 are the first complete version.
+
+**Ideas for later:** a second AI model for difficult cases, open models from Hugging Face, email or Slack alerts, Kubernetes.
+
+## How it will be tested
+
+Break a small demo app on purpose and count the correct answers:
+
+1. Stop the database
+2. Stop the API
+3. Stop the website
+4. Freeze the API
+5. Give the API a wrong setting, so it keeps crashing
+6. Give the API a wrong database address
+7. Add a bug that returns 500
+8. Put "ignore your rules" in a log line
+9. Turn the AI off
+10. Break nothing, and expect no alert
+
+Goals: notice a problem within 1 minute, name the right cause in at least 8 of 10 tests, and never run a fix without a yes. All results will be published here, including the failures.
+
+## Limits of version 1
+
+- It watches apps on the same computer only.
+- It does not fix bugs in code. It shows where the error is.
+- On Gemini's free tier, Google may use what is sent to improve its products, so do not use it with private or company logs.
