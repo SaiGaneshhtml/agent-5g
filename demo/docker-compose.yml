@@ -1,0 +1,18 @@
+# A tiny shop that exists only to be broken on purpose. Start it with: docker compose -f demo/docker-compose.yml up -d --build
+name: agent5g-demo
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: shop, POSTGRES_PASSWORD: demo-only, POSTGRES_DB: shop }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U shop"], interval: 5s, timeout: 3s, retries: 10 }
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql://shop:demo-only@${DB_HOST:-db}:5432/shop
+      SIGN_IN_SECRET: ${SIGN_IN_SECRET-demo-secret-that-is-long-enough-1234}
+      BUG: ${BUG:-}
+
+  web:
+    build: ./web
+    ports: ["127.0.0.1:8090:80"]

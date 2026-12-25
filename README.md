@@ -2,7 +2,33 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: planning.** The code is not written yet. This page describes how it will work.
+> **Status: stage 1 of 6 is built.** It watches an app and shows what is broken. It cannot change anything yet, and it does not use AI yet. The rest of this page describes the full plan.
+
+## Try stage 1
+
+Needs Python 3.11 or newer and Docker Desktop. The commands are for Windows PowerShell.
+
+```powershell
+docker compose -f demo/docker-compose.yml up -d --build
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m agent5g.main
+```
+
+Open http://localhost:8500, then break the demo shop and watch the page:
+
+```powershell
+docker compose -p agent5g-demo stop db
+```
+
+Bring it back with `docker compose -p agent5g-demo start db`.
+
+Run the tests, which do not need Docker:
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest
+```
 
 ## The problem
 
@@ -55,7 +81,7 @@ The API was failing too, but the agent blames only the database, because that is
 
 ## Adding an app
 
-One file for each app. This is the planned format:
+One file for each app, in the `apps` folder:
 
 ```yaml
 name: My shop
@@ -112,7 +138,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 
 ## Stages
 
-- [ ] **1. Watch:** checks and a page with a green or red card for each part
+- [x] **1. Watch:** checks and a page with a green or red card for each part
 - [ ] **2. Explain:** the AI reads the logs and explains the cause with proof
 - [ ] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
 - [ ] **4. Robot:** a small animated helper that shows what the agent is doing

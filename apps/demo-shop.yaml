@@ -1,0 +1,16 @@
+# To watch your own app, copy this file and change it. Then start Agent 5G again.
+name: Demo shop
+project: agent5g-demo       # the name shown by: docker compose ls
+
+services:
+  - name: db                # the service name in docker-compose.yml
+    label: Database
+
+  - name: web
+    label: Website
+    url: http://localhost:8090
+
+  - name: api
+    label: API
+    url: http://localhost:8090/api/health
+    needs: [db, web]        # its address goes through the website, so it needs both

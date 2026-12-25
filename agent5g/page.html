@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 5G</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#f5f6f8, #14171c); --card: light-dark(#fff, #1e232b); --text: light-dark(#1b2330, #e8ebf0); --soft: light-dark(#5a6474, #a3adbb); --line: light-dark(#dde1e7, #333b47); --ok: light-dark(#17723a, #5fd08a); --bad: light-dark(#b3261e, #ff8f86); --wait: light-dark(#8a5300, #f2b45a); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: auto; padding: 32px 16px; }
+  h1 { font-size: 24px; margin: 0; } h2 { font-size: 18px; margin: 32px 0 12px; }
+  p { margin: 4px 0; } .soft { color: var(--soft); font-size: 14px; }
+  .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .state { font-weight: 600; } .ok { color: var(--ok); } .broken { color: var(--bad); }
+  .affected, .checking, .starting { color: var(--wait); }
+  ul { list-style: none; margin: 0; padding: 0; } li { border-top: 1px solid var(--line); padding: 10px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent 5G</h1>
+  <p id="summary" role="status">Checking...</p>
+  <p id="checked" class="soft"></p>
+  <div id="apps"></div>
+  <h2>Diary</h2>
+  <ul id="diary"></ul>
+</main>
+<script>
+  const words = { ok: '✓ Working', broken: '✕ Broken', affected: '! Affected', checking: '… Checking again', starting: '… Starting' };
+  // textContent, never innerHTML: text from containers must not become page code.
+  const el = (tag, text = '', cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+  const time = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const say = (id, text) => { const e = document.getElementById(id); if (e.textContent !== text) e.textContent = text; };
+
+  function draw({ apps, problems }) {
+    const labels = {};
+    document.getElementById('apps').replaceChildren(...apps.flatMap(app => {
+      const cards = el('div', '', 'cards');
+      for (const s of app.services) {
+        labels[app.name + '/' + s.name] = s.label;
+        const card = el('div', '', 'card');
+        card.append(el('strong', s.label), el('p', app.docker ? words[s.state] : '? Unknown', 'state ' + (app.docker ? s.state : 'checking')),
+          el('p', !app.docker ? 'Docker does not answer' : s.because.length ? `Because of: ${s.because.join(', ')}` : s.reason, 'soft'));
+        cards.append(card);
+      }
+      return [el('h2', app.name), cards];
+    }));
+    const waiting = apps.some(a => !a.checked);
+    const broken = apps.flatMap(a => a.docker ? a.services.filter(s => s.state === 'broken').map(s => `${a.name}: ${s.label}`) : []);
+    const unsure = apps.some(a => a.services.some(s => s.state !== 'ok'));
+    say('summary', apps.some(a => !a.docker) ? 'Docker does not answer. Is Docker Desktop open?' : waiting ? 'Checking...' : broken.length ? `Broken: ${broken.join(', ')}` : unsure ? 'Something changed. Checking again...' : 'Everything is working.');
+    const last = apps.map(a => a.checked).filter(Boolean).sort().at(-1);
+    say('checked', last ? `Last check: ${time(last)}` : '');
+    document.getElementById('diary').replaceChildren(...(problems.length ? problems.map(p => {
+      const li = el('li');
+      li.append(el('strong', `${p.app}: ${labels[p.app + '/' + p.service] ?? p.service}`), el('p', p.reason),
+        el('p', `Started ${time(p.started)}. ${p.ended ? `Ended ${time(p.ended)}.` : 'Still happening.'}`, 'soft'));
+      return li;
+    }) : [el('li', 'No problems yet.')]));
+  }
+
+  async function refresh() {
+    try {
+      const answer = await fetch('/api/status');
+      if (!answer.ok) throw new Error();
+      draw(await answer.json());
+    } catch { say('summary', 'Agent 5G is not answering. Is it still running?'); }
+    setTimeout(refresh, 3000);
+  }
+  refresh();
+</script>
+</body>
+</html>
