@@ -4,12 +4,12 @@ import logging
 import threading
 import time
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 
 from .agent import Agent, NoAnswer
 from .checks import Checker, DockerOffline
 from .config import App, Service
-from .diary import Diary
+from .diary import MAX_TRIES, Diary
+from .jobs import Jobs
 from .tools import Report
 
 AI_USES_PER_HOUR = 10  # protects the free limit if something breaks again and again
@@ -17,39 +17,32 @@ log = logging.getLogger("agent5g")
 
 
 class Explainer:
-    def __init__(self, apps: list[App], checker: Checker, diary: Diary, models: list | None = None):
+    def __init__(self, apps: list[App], checker: Checker, diary: Diary, jobs: Jobs, models: list | None = None):
         self.apps = {a.name: a for a in apps}
-        self.checker, self.diary = checker, diary
+        self.checker, self.diary, self.jobs = checker, diary, jobs
         self.agent = Agent(models, checker, diary) if models else None
-        self._pool = ThreadPoolExecutor(max_workers=2)
-        self._busy: set[int] = set()
         self._lock = threading.Lock()
         self._ai_times: deque[float] = deque()
 
-    def stop(self) -> None:
-        self._pool.shutdown(wait=False, cancel_futures=True)
+    def find(self, problem: dict) -> tuple[App, Service] | None:
+        app = self.apps.get(problem["app"])
+        service = next((s for s in app.services if s.name == problem["service"]), None) if app else None
+        return (app, service) if service else None
 
     def on_broken(self, problem_id: int) -> None:
         """The watcher calls this at every check while something is broken. Only the first call starts work."""
-        with self._lock:
-            if problem_id in self._busy or self.diary.report(problem_id):
-                return
-            self._busy.add(problem_id)
+        if self.jobs.doing(problem_id) is None and self.diary.report(problem_id) is None:
+            self.look_again(problem_id)
+
+    def look_again(self, problem_id: int) -> bool:
+        problem = self.diary.problem(problem_id)
+        if not problem or problem["ended"] or not self.find(problem):
+            return False
         # The AI needs some seconds, so it works in the background and the watching goes on.
-        self._pool.submit(self._run, problem_id)
+        return self.jobs.start(problem_id, "looking", lambda: self.explain_now(problem))
 
-    def _run(self, problem_id: int) -> None:
-        try:
-            self._explain(self.diary.problem(problem_id))
-        except Exception:
-            log.exception("Explaining problem %s failed.", problem_id)
-        finally:
-            with self._lock:
-                self._busy.discard(problem_id)
-
-    def _explain(self, problem: dict) -> None:
-        app = self.apps[problem["app"]]
-        service = next(s for s in app.services if s.name == problem["service"])
+    def explain_now(self, problem: dict) -> None:
+        app, service = self.find(problem)
         if self.agent is None:
             note = "No AI key is set, so this is a basic check."
         elif not self._ai_allowed():
@@ -57,7 +50,7 @@ class Explainer:
         else:
             try:
                 report, tokens = self.agent.investigate(app, service, problem)
-                self.diary.save_report(problem["id"], report.model_dump(), True, tokens)
+                self._save(problem, report, True, tokens)
                 return
             except NoAnswer:
                 note = "The AI was not sure, so this is a basic check."
@@ -68,7 +61,14 @@ class Explainer:
                 log.warning("The AI is not available: %s", type(error).__name__)
                 note = "The AI is not available right now, so this is a basic check."
         self.diary.step(problem["id"], note)
-        self.diary.save_report(problem["id"], self._basic(app, service, problem, note).model_dump(), False, 0)
+        self._save(problem, self._basic(app, service, problem, note), False, 0)
+
+    def _save(self, problem: dict, report: Report, by_ai: bool, tokens: int) -> None:
+        content = report.model_dump()
+        if self.diary.tries(problem["app"], problem["service"]) >= MAX_TRIES:
+            content["action"] = "none"
+            content["advice"] = f"I already ran {MAX_TRIES} fixes here in the last 30 minutes, so I stopped. A person needs to look. {report.advice}"
+        self.diary.save_report(problem["id"], content, by_ai, tokens)
 
     def _ai_allowed(self) -> bool:
         with self._lock:

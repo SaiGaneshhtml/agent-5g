@@ -26,13 +26,16 @@ class Checker:
     def __init__(self):
         self._docker = None
 
+    def client(self):
+        if self._docker is None:
+            self._docker = docker.from_env(timeout=5)
+        return self._docker
+
     def containers(self, app: App, service: Service) -> list[dict]:
         """Finds the containers by the labels Docker Compose puts on them."""
         labels = [f"com.docker.compose.project={app.project}", f"com.docker.compose.service={service.name}"]
         try:
-            if self._docker is None:
-                self._docker = docker.from_env(timeout=5)
-            found = self._docker.api.containers(all=True, filters={"label": labels})
+            found = self.client().api.containers(all=True, filters={"label": labels})
             # "docker compose run" makes extra one-time containers. They are not the service.
             found = [c for c in found if c["Labels"].get("com.docker.compose.oneoff") != "True"]
             return [self._docker.api.inspect_container(c["Id"]) for c in found]

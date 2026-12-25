@@ -3,7 +3,10 @@
 import json
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+MAX_TRIES = 2
+TRY_WINDOW = timedelta(minutes=30)
 
 
 def now() -> str:
@@ -47,6 +50,23 @@ class Diary:
                     tokens INTEGER NOT NULL,
                     content TEXT NOT NULL)"""
             )
+            # UNIQUE means that one yes can never run two fixes.
+            self._db.execute(
+                """CREATE TABLE IF NOT EXISTS fixes (
+                    id INTEGER PRIMARY KEY,
+                    problem_id INTEGER NOT NULL REFERENCES problems(id),
+                    report_id INTEGER NOT NULL UNIQUE REFERENCES reports(id),
+                    app TEXT NOT NULL,
+                    service TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    time TEXT NOT NULL,
+                    result TEXT NOT NULL)"""
+            )
+            self._db.execute("CREATE TABLE IF NOT EXISTS paused (app TEXT PRIMARY KEY)")
+            # "Later" was pressed. One reminder for each problem.
+            self._db.execute("CREATE TABLE IF NOT EXISTS reminders (problem_id INTEGER PRIMARY KEY, at TEXT NOT NULL)")
+            # A fix that was cut off when the agent stopped must not look like it is still running.
+            self._db.execute("UPDATE fixes SET result = 'unknown' WHERE result = 'running'")
 
     def open(self, app: str, service: str, reason: str) -> int:
         """Saves a problem, or finds the one that is already open. Returns its number."""
@@ -72,9 +92,10 @@ class Diary:
             rows = self._db.execute("SELECT service FROM problems WHERE app = ? AND ended IS NULL", (app,))
             return {r["service"] for r in rows}
 
-    def problem(self, problem_id: int) -> dict:
+    def problem(self, problem_id: int) -> dict | None:
         with self._lock:
-            return dict(self._db.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone())
+            row = self._db.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone()
+        return dict(row) if row else None
 
     def step(self, problem_id: int, text: str) -> None:
         with self._lock, self._db:
@@ -98,9 +119,61 @@ class Diary:
             row = self._db.execute(
                 "SELECT * FROM reports WHERE problem_id = ? ORDER BY id DESC LIMIT 1", (problem_id,)
             ).fetchone()
-        return {**json.loads(row["content"]), "by_ai": bool(row["by_ai"]), "tokens": row["tokens"]} if row else None
+        if row is None:
+            return None
+        return {**json.loads(row["content"]), "id": row["id"], "time": row["time"], "by_ai": bool(row["by_ai"]), "tokens": row["tokens"]}
 
     def recent(self, limit: int = 20) -> list[dict]:
         with self._lock:
             rows = self._db.execute("SELECT * FROM problems ORDER BY id DESC LIMIT ?", (limit,))
             return [dict(r) for r in rows]
+
+    def tries(self, app: str, service: str) -> int:
+        """How many fixes ran for this service in the last 30 minutes."""
+        since = (datetime.now(timezone.utc) - TRY_WINDOW).isoformat(timespec="seconds")
+        with self._lock:
+            return self._db.execute(
+                "SELECT COUNT(*) FROM fixes WHERE app = ? AND service = ? AND time >= ?", (app, service, since)
+            ).fetchone()[0]
+
+    def claim_fix(self, problem: dict, report_id: int, action: str) -> int | None:
+        """Uses up one yes. Returns None if it was already used, or after two tries."""
+        with self._lock, self._db:
+            since = (datetime.now(timezone.utc) - TRY_WINDOW).isoformat(timespec="seconds")
+            # Counting and saving happen in one statement, so two fast clicks cannot both pass.
+            row = self._db.execute(
+                """INSERT OR IGNORE INTO fixes (problem_id, report_id, app, service, action, time, result)
+                   SELECT ?, ?, ?, ?, ?, ?, 'running'
+                   WHERE (SELECT COUNT(*) FROM fixes WHERE app = ? AND service = ? AND time >= ?) < ?""",
+                (problem["id"], report_id, problem["app"], problem["service"], action, now(),
+                 problem["app"], problem["service"], since, MAX_TRIES),
+            )
+            return row.lastrowid if row.rowcount == 1 else None
+
+    def finish_fix(self, fix_id: int, result: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("UPDATE fixes SET result = ? WHERE id = ?", (result, fix_id))
+
+    def fixes(self, problem_id: int) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT action, time, result FROM fixes WHERE problem_id = ? ORDER BY id", (problem_id,))
+            return [dict(r) for r in rows]
+
+    def later(self, problem_id: int, minutes: int = 10) -> bool:
+        """Reminds once. A second "later" for the same problem is refused."""
+        at = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        with self._lock, self._db:
+            return self._db.execute("INSERT OR IGNORE INTO reminders VALUES (?, ?)", (problem_id, at)).rowcount == 1
+
+    def remind_at(self, problem_id: int) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT at FROM reminders WHERE problem_id = ?", (problem_id,)).fetchone()
+        return row["at"] if row else None
+
+    def set_paused(self, app: str, paused: bool) -> None:
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO paused VALUES (?)" if paused else "DELETE FROM paused WHERE app = ?", (app,))
+
+    def is_paused(self, app: str) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM paused WHERE app = ?", (app,)).fetchone() is not None

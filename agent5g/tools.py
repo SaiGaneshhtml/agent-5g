@@ -14,7 +14,7 @@ MAX_CHARS = 8000
 # A person might copy a command from the advice, so the AI may not write one.
 COMMAND = re.compile(
     r"docker[- ]compose\s+(-|up|down|start|stop|restart|run|exec|rm|kill|build|pull|logs)"
-    r"|docker\s+(start|stop|restart|run|exec|rm|kill|build|pull|logs|system|volume|container|image)\s"
+    r"|docker\s+(start|stop|restart|pause|unpause|run|exec|rm|kill|build|pull|logs|system|volume|container|image)\s"
     r"|\b(sudo|kubectl|systemctl|curl|rm|chmod|psql|bash)\s", re.I)
 
 

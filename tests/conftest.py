@@ -11,6 +11,21 @@ SHOP = {"name": "Shop", "project": "shop", "services": [
     {"name": "page", "label": "Page", "needs": ["api"]}]}
 
 
+class FakeContainer:
+    def __init__(self, world, name):
+        self.world, self.name = world, name
+
+    def start(self):
+        self.world.actions.append(("start", self.name))
+        if self.name not in self.world.stays_broken:
+            self.world.state[self.name] = {"Status": "running"}
+
+    def restart(self, timeout):
+        self.world.actions.append(("restart", self.name))
+        if self.name not in self.world.stays_broken:
+            self.world.url_ok = True
+
+
 class World(Checker):
     """A pretend Docker, so the tests need neither Docker nor the internet."""
 
@@ -18,7 +33,7 @@ class World(Checker):
         super().__init__()
         self.state = {n: {"Status": "running"} for n in ("db", "api", "page")}
         self.log = {"db": "ready", "api": "listening", "page": "ready"}
-        self.url_ok = True
+        self.url_ok, self.actions, self.stays_broken = True, [], set()
 
     def containers(self, app, service):
         s = self.state.get(service.name)
@@ -29,6 +44,14 @@ class World(Checker):
 
     def answer(self, address):
         return (Result("ok", "Answered 200"), "fine") if self.url_ok and self.state["api"]["Status"] == "running" else (Result("failing", "Answered 500"), "error")
+
+    def client(self):
+        world = self
+
+        class Client:
+            class containers:
+                get = staticmethod(lambda name: FakeContainer(world, name))
+        return Client
 
     def stop(self, name, code=0):
         self.state[name] = {"Status": "exited", "ExitCode": code}

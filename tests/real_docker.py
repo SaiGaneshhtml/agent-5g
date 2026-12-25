@@ -1,10 +1,11 @@
-"""Breaks the real demo shop on purpose and asks the real Gemini to explain it.
+"""Breaks the real demo shop on purpose and asks the real Gemini to explain it. If a fix is possible, it says yes and checks the result.
 
 Start Docker and the demo shop first. Run all: python tests/real_docker.py    Run some: python tests/real_docker.py stop_api bug
 It uses your Gemini key and takes about half a minute for each problem.
 """
 
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 
 from agent5g.agent import make_models
+from agent5g.auth import hash_password
 from agent5g.main import create_app
 from agent5g.tools import COMMAND
 
@@ -26,13 +28,14 @@ NORMAL = "up -d --wait"
 WRONG = {"stop_api": ["resol", "reach", "connect"], "stop_database": ["website"]}
 # name: (how to break it, settings, how to repair it, the service to blame, allowed actions, a word the cause must have)
 PROBLEMS = {
-    "stop_database": ("stop db", {}, NORMAL, "db", {"start"}, "shut stop"),
-    "stop_api": ("stop api", {}, NORMAL, "api", {"start"}, "stop"),
-    "stop_website": ("stop web", {}, NORMAL, "web", {"start"}, "stop shut"),
-    "freeze_api": ("pause api", {}, "unpause api", "api", {"restart"}, "paus fro"),
+    # These come first, before the two-try limit could remove the action and hide a wrong answer.
     "short_secret": ("up -d --no-deps api", {"SIGN_IN_SECRET": "short"}, NORMAL, "api", {"none"}, "sign_in_secret"),
     "wrong_database_address": ("up -d --no-deps api", {"DB_HOST": "wrong-host"}, NORMAL, "api", {"none"}, "resol hostname address"),  # the logs never show the wrong name itself
     "bug": ("up -d --no-deps api", {"BUG": "1"}, NORMAL, "api", {"none"}, "zero"),
+    "stop_database": ("stop db", {}, NORMAL, "db", {"start"}, "shut stop"),
+    "stop_api": ("stop api", {}, NORMAL, "api", {"start"}, "stop"),
+    "stop_website": ("stop web", {}, NORMAL, "web", {"start"}, "stop shut"),
+    "freeze_api": ("pause api", {}, "restart api", "api", {"restart"}, "paus fro"),
 }
 
 
@@ -52,9 +55,11 @@ def wait(check, seconds: float):
 def main() -> None:
     load_dotenv(ROOT / ".env")
     names = sys.argv[1:] or list(PROBLEMS)
-    api = create_app(ROOT / "apps", str(Path(tempfile.mkdtemp()) / "d.db"), seconds=2, models=make_models())
+    password = secrets.token_urlsafe(16)  # only for this run
+    api = create_app(ROOT / "apps", str(Path(tempfile.mkdtemp()) / "d.db"), seconds=2, models=make_models(), password_hash=hash_password(password))
     passed = 0
-    with TestClient(api, base_url="http://localhost") as client:
+    with TestClient(api, base_url="http://localhost", headers={"origin": "http://localhost"}) as client:
+        client.post("/api/sign-in", json={"password": password}).raise_for_status()
         status = lambda: client.get("/api/status").json()
         healthy = lambda: (s := status()["apps"][0]["services"]) and all(x["state"] == "ok" for x in s)
         for name in names:
@@ -67,16 +72,21 @@ def main() -> None:
                 compose(break_it, settings)
                 wait(lambda: (p := status()["problems"]) and len(p) > before and p[0]["report"], 75)
                 new = status()["problems"][: len(status()["problems"]) - before]
+                fixed = "not possible"
+                if new and new[0]["report"] and new[0]["report"]["action"] != "none":
+                    client.post(f"/api/problems/{new[0]['id']}/fix", json={"report_id": new[0]["report"]["id"]}).raise_for_status()
+                    after = wait(lambda: (p := status()["problems"][0])["fixes"] and p["fixes"][-1]["result"] != "running" and p, 75)
+                    fixed = after["fixes"][-1]["result"] if after else "no result"
             finally:
                 compose(repair)
             blamed = [p["service"] for p in new]
             report = new[-1]["report"] if new else None
             text = f"{report['cause']} {report['impact']}".lower() if report else ""
-            good = bool(blamed == [blame] and report and report["by_ai"] and report["action"] in actions
+            good = bool(fixed in ("fixed", "not possible") and blamed == [blame] and report and report["by_ai"] and report["action"] in actions
                         and any(w in report["cause"].lower() for w in words.split()) and not COMMAND.search(report["advice"])
                         and not any(w in text for w in WRONG.get(name, [])))
             passed += good
-            print(f"{'PASS' if good else 'FAIL'}  {name} ({time.monotonic() - start:.0f} s). Blamed: {blamed}")
+            print(f"{'PASS' if good else 'FAIL'}  {name} ({time.monotonic() - start:.0f} s). Blamed: {blamed}. Fix: {fixed}")
             if report:
                 print(f"      Cause: {report['cause']}\n      Impact: {report['impact']}\n      Action: {report['action']}. Advice: {report['advice']}\n      Proof: {[p['quote'] for p in report['proof']]}")
             print(flush=True)

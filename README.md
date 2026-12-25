@@ -2,11 +2,11 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stages 1 and 2 of 6 are built.** It watches an app, shows what is broken, and the AI explains why with proof. It cannot fix anything yet. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
+> **Status: stages 1 to 3 of 6 are built.** It watches an app, the AI explains what broke with proof, and it can start or restart a container after your yes. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
 
 ## Try it
 
-Needs Python 3.11 or newer and Docker Desktop. The commands are for Windows PowerShell.
+Needs Python 3.11 or newer, Node.js and Docker Desktop. The commands are for Windows PowerShell.
 
 ```powershell
 docker compose -f demo/docker-compose.yml up -d --build
@@ -15,9 +15,14 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and paste it into `.env`. Without a key you still get alerts and a basic report. Then start it:
+Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and paste it into `.env`. Without a key you still get alerts and a basic report. Then build the page, choose a password and start it:
 
 ```powershell
+cd web
+npm install
+npm run build
+cd ..
+.venv\Scripts\python -m agent5g.setup
 .venv\Scripts\python -m agent5g.main
 ```
 
@@ -29,7 +34,7 @@ Open http://localhost:8500, then break the demo shop and watch the page:
 docker compose -p agent5g-demo stop db
 ```
 
-Bring it back with `docker compose -p agent5g-demo start db`.
+Sign in, read the cause, and press **Fix it for me**, or copy the command and run it yourself.
 
 Run the tests, which do not need Docker:
 
@@ -113,7 +118,9 @@ services:
 
 ## Safety rules
 
-- Every fix needs a yes from a signed-in person. A yes is for one fix and expires after 10 minutes.
+- Every fix needs a yes from a signed-in person. A yes is for one fix, and only for an explanation less than 10 minutes old.
+- After two fixes for the same service in 30 minutes it stops and asks for a person.
+- A fix counts as done only after two good checks in a row.
 - The AI chooses from a short list of safe actions. It never writes a command.
 - It can only start or restart containers listed in the settings file.
 - It never deletes anything, and never changes data, passwords or settings.
@@ -150,7 +157,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 
 - [x] **1. Watch:** checks and a page with a green or red card for each part
 - [x] **2. Explain:** the AI reads the logs and explains the cause with proof
-- [ ] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
+- [x] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
 - [ ] **4. Robot:** a small animated helper that shows what the agent is doing
 - [ ] **5. Remember:** search past problems and setup guides (RAG)
 - [ ] **6. Prove it:** published test results, a second app and a demo video
@@ -180,21 +187,22 @@ Goals: notice a problem within 1 minute, name the right cause in at least 8 of 1
 
 25 December 2026, real containers and real Gemini. The main model was at its free limit, so nearly all answers came from the backup, `gemini-3.5-flash-lite`.
 
-| What was broken | Blamed | Cause it found | Safe action |
+| What was broken | Blamed | Cause it found | Result after a yes |
 |---|---|---|---|
-| Database stopped | Database | Normal shutdown request | Start |
-| API stopped | API | Stopped by a person or a tool | Start |
-| Website stopped | Website | Normal shutdown signal | Start |
-| API frozen | API | The container is paused | Restart |
-| `SIGN_IN_SECRET` too short | API | Must be at least 32 characters | None, fix the setting |
-| Wrong database address | API | The database name cannot be found | None, fix the setting |
-| Bug that returns 500 | API | Division by zero | None, fix the code |
+| Database stopped | Database | Normal shutdown request | Started, working again |
+| API stopped | API | Stopped by a person or a tool | Started, working again |
+| Website stopped | Website | Normal shutdown signal | Started, working again |
+| API frozen | API | The container is paused | Restarted, working again |
+| `SIGN_IN_SECRET` too short | API | Must be at least 32 characters | No button. A person must fix the setting |
+| Wrong database address | API | The database name cannot be found | No button. A person must fix the setting |
+| Bug that returns 500 | API | Division by zero | No button. A person must fix the code |
 
 7 of 7 on the final version. Earlier runs had real mistakes, which led to these changes:
 
 - The AI blamed an old error in the logs. Now it gets the current time and compares it with the log times.
 - It said the website was down when it was fine. Now it gets the live state of every service.
 - It guessed that the API closed by itself. Now code reads Docker's restart rule and tells it that somebody stopped it.
+- It offered no fix for a frozen container, because it did not know that a restart wakes it. Now it is told which action is possible.
 - It wrote a command in its advice although the prompt forbids it. Now code rejects such answers.
 
 This is a small demo app and one good run of each problem, not proof for every app.

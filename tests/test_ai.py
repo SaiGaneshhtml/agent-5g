@@ -7,9 +7,11 @@ import yaml
 from conftest import SHOP, FakeAI, report
 from fastapi.testclient import TestClient
 
+from agent5g.auth import hash_password
 from agent5g.agent import MAX_THINKING, Agent, NoAnswer
 from agent5g.checks import DockerOffline
 from agent5g.explainer import AI_USES_PER_HOUR, Explainer
+from agent5g.jobs import Jobs
 from agent5g.main import create_app
 from agent5g.redact import redact
 
@@ -105,13 +107,13 @@ def wait(check, seconds=5):
 def explain(shop, world, diary, ai):
     world.stop("db")
     problem = diary.open("Shop", "db", "The container has stopped (exit code 0)")
-    explainer = Explainer([shop], world, diary, [ai] if ai else None)
+    explainer = Explainer([shop], world, diary, Jobs(), [ai] if ai else None)
     for _ in range(3):  # the watcher calls it at every check
         explainer.on_broken(problem)
     found = wait(lambda: diary.report(problem))
-    wait(lambda: not explainer._busy)
+    wait(lambda: explainer.jobs.doing(problem) is None)
     explainer.on_broken(problem)
-    explainer.stop()
+    explainer.jobs.stop()
     return found
 
 
@@ -131,7 +133,7 @@ def test_without_ai_there_is_still_a_basic_report(shop, world, diary, ai, words)
 
 
 def test_ai_use_is_limited(shop, world, diary):
-    explainer = Explainer([shop], world, diary)
+    explainer = Explainer([shop], world, diary, Jobs())
     assert [explainer._ai_allowed() for _ in range(AI_USES_PER_HOUR + 1)].count(True) == AI_USES_PER_HOUR
 
 
@@ -144,8 +146,9 @@ def test_whole_flow(tmp_path, world):
     (tmp_path / "shop.yaml").write_text(yaml.safe_dump(SHOP))
     world.stop("db")
     ai = FakeAI([("get_status", {"service": "db"})], [report()])
-    api = create_app(tmp_path, str(tmp_path / "w.db"), world, seconds=0.02, models=[ai])
+    api = create_app(tmp_path, str(tmp_path / "w.db"), world, seconds=0.02, models=[ai], password_hash=hash_password("test-pass-1"))
     with TestClient(api, base_url="http://localhost") as client:
+        client.post("/api/sign-in", json={"password": "test-pass-1"}, headers={"origin": "http://localhost"})
         problem = wait(lambda: (p := client.get("/api/status").json()["problems"]) and p[0]["report"] and p[0])
     assert problem["service"] == "db" and problem["report"]["cause"] == "The database stopped."
     assert problem["steps"][0]["text"] == "Reading the container status of db"

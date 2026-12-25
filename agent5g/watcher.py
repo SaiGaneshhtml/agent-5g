@@ -37,6 +37,7 @@ class AppWatcher:
         self.decide(results)
 
     def decide(self, results: dict[str, Result]) -> None:
+        paused = self.diary.is_paused(self.app.name)
         failing = {name for name, r in results.items() if r.health == "failing"}
         services, broken = [], []
         for service in self.app.services:
@@ -45,7 +46,7 @@ class AppWatcher:
             causes = [s for s in self.app.services if s.name in self.needs[name] & failing]
             roots = [s.label for s in causes if not self.needs[s.name] & failing]
 
-            if result.health == "ok" or causes:
+            if result.health == "ok" or causes or paused:
                 self.fails[name] = 0
             elif result.health == "failing":
                 self.fails[name] += 1
@@ -63,7 +64,7 @@ class AppWatcher:
                 state = "broken"
                 broken.append(self.diary.open(self.app.name, name, result.reason))
             else:
-                state = "checking"
+                state = "down" if paused else "checking"
 
             services.append(
                 {"name": name, "label": service.label, "state": state, "reason": result.reason, "because": roots if state == "affected" else []}
