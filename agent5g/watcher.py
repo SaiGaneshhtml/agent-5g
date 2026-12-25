@@ -2,6 +2,7 @@
 
 import logging
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from .checks import Checker, DockerOffline, Result
@@ -9,13 +10,15 @@ from .config import App, all_needs
 from .diary import Diary, now
 
 FAILS_BEFORE_ALERT = 2
+OnBroken = Callable[[int], None]
 log = logging.getLogger("agent5g")
 
 
 class AppWatcher:
     """Remembers what is going on in one app."""
 
-    def __init__(self, app: App, checker: Checker, diary: Diary):
+    def __init__(self, app: App, checker: Checker, diary: Diary, on_broken: OnBroken = lambda _: None):
+        self.on_broken = on_broken  # called with the number of the problem
         self.app, self.checker, self.diary = app, checker, diary
         needs = {s.name: s.needs for s in app.services}
         self.needs = {s.name: all_needs(s.name, needs) for s in app.services}
@@ -35,7 +38,7 @@ class AppWatcher:
 
     def decide(self, results: dict[str, Result]) -> None:
         failing = {name for name, r in results.items() if r.health == "failing"}
-        services = []
+        services, broken = [], []
         for service in self.app.services:
             name, result = service.name, results[service.name]
             # If something it needs is failing, that is the cause. Do not blame this one.
@@ -58,7 +61,7 @@ class AppWatcher:
                 self.diary.close(self.app.name, name)
             elif self.fails[name] >= FAILS_BEFORE_ALERT:
                 state = "broken"
-                self.diary.open(self.app.name, name, result.reason)
+                broken.append(self.diary.open(self.app.name, name, result.reason))
             else:
                 state = "checking"
 
@@ -66,13 +69,15 @@ class AppWatcher:
                 {"name": name, "label": service.label, "state": state, "reason": result.reason, "because": roots if state == "affected" else []}
             )
         self.view = {"name": self.app.name, "docker": True, "checked": now(), "services": services}
+        for problem_id in broken:
+            self.on_broken(problem_id)
 
 
 class Watcher:
     """Runs in the background, like setInterval in JavaScript."""
 
-    def __init__(self, apps: list[App], checker: Checker, diary: Diary, seconds: float = 10):
-        self.apps = [AppWatcher(a, checker, diary) for a in apps]
+    def __init__(self, apps: list[App], checker: Checker, diary: Diary, seconds: float = 10, on_broken: OnBroken = lambda _: None):
+        self.apps = [AppWatcher(a, checker, diary, on_broken) for a in apps]
         self.seconds = seconds
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)

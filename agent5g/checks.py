@@ -1,4 +1,4 @@
-"""Looks at one service. Everything here only reads. Nothing is ever changed."""
+"""Looks at the watched app. Everything here only reads. Nothing is ever changed."""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -9,6 +9,7 @@ import httpx
 from .config import App, Service
 
 Health = Literal["ok", "failing", "starting"]
+Action = Literal["start", "restart", "none"]
 
 
 class DockerOffline(Exception):
@@ -25,8 +26,8 @@ class Checker:
     def __init__(self):
         self._docker = None
 
-    def container(self, app: App, service: Service) -> Result:
-        """Finds the container by the labels Docker Compose puts on it."""
+    def containers(self, app: App, service: Service) -> list[dict]:
+        """Finds the containers by the labels Docker Compose puts on them."""
         labels = [f"com.docker.compose.project={app.project}", f"com.docker.compose.service={service.name}"]
         try:
             if self._docker is None:
@@ -34,32 +35,52 @@ class Checker:
             found = self._docker.api.containers(all=True, filters={"label": labels})
             # "docker compose run" makes extra one-time containers. They are not the service.
             found = [c for c in found if c["Labels"].get("com.docker.compose.oneoff") != "True"]
-            states = [self._docker.api.inspect_container(c["Id"])["State"] for c in found]
+            return [self._docker.api.inspect_container(c["Id"]) for c in found]
         except docker.errors.NotFound:
-            return Result("failing", "The container was just removed")
+            return []  # it was removed while we were looking
         except Exception as error:
             self._docker = None
             raise DockerOffline(str(error)) from error
-        return read_states(states)
 
-    def url(self, address: str) -> Result:
+    def logs(self, app: App, service: Service, lines: int) -> str:
+        parts = []
+        for c in self.containers(app, service):
+            try:
+                raw = self._docker.api.logs(c["Id"], tail=lines, timestamps=True)
+            except Exception as error:
+                raise DockerOffline(str(error)) from error
+            parts.append(raw.decode("utf-8", "replace"))
+        return "\n".join(parts)
+
+    def answer(self, address: str) -> tuple[Result, str]:
+        """Opens an address. Returns the result and the start of the text it sent back."""
         try:
-            code = httpx.get(address, timeout=5).status_code
+            response = httpx.get(address, timeout=5)
         except httpx.TimeoutException:
-            return Result("failing", "No answer in 5 seconds")
+            return Result("failing", "No answer in 5 seconds"), ""
         except httpx.HTTPError:
-            return Result("failing", "Cannot connect")
-        return Result("ok" if code < 400 else "failing", f"Answered {code}")
+            return Result("failing", "Cannot connect"), ""
+        code = response.status_code
+        return Result("ok" if code < 400 else "failing", f"Answered {code}"), response.text[:2000]
 
     def service(self, app: App, service: Service) -> Result:
         """The container first. If it is running, the address must answer too."""
-        result = self.container(app, service)
+        result = read_states([c["State"] for c in self.containers(app, service)])
         if result.health == "failing" or service.url is None:
             return result
-        answer = self.url(str(service.url))
+        answer, _ = self.answer(str(service.url))
         if answer.health == "failing" and result.health == "starting":
             return result
         return answer
+
+    def possible_action(self, app: App, service: Service) -> Action:
+        """The only fix that makes sense right now. Code decides this, not the AI."""
+        found = [c["State"]["Status"] for c in self.containers(app, service)]
+        if not found or "restarting" in found:
+            return "none"  # nothing to start, or Docker is already restarting it again and again
+        if any(s in ("exited", "created") for s in found):
+            return "start"
+        return "restart" if self.service(app, service).health == "failing" else "none"
 
 
 def read_states(states: list[dict]) -> Result:

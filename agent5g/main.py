@@ -1,5 +1,6 @@
 """The web server: one page and one address that returns the current state."""
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,21 +12,24 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .checks import Checker
 from .config import load_apps
 from .diary import Diary
+from .explainer import Explainer
 from .watcher import Watcher
 
 ROOT = Path(__file__).parent.parent
 PORT = 8500
 
 
-def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = None, seconds: float = 10) -> FastAPI:
-    diary = Diary(diary_path)
-    watcher = Watcher(load_apps(apps_folder), checker or Checker(), diary, seconds)
+def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = None, seconds: float = 10, model=None) -> FastAPI:
+    apps, checker, diary = load_apps(apps_folder), checker or Checker(), Diary(diary_path)
+    explainer = Explainer(apps, checker, diary, model)
+    watcher = Watcher(apps, checker, diary, seconds, explainer.on_broken)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         watcher.start()
         yield
         watcher.stop()
+        explainer.stop()
 
     api = FastAPI(title="Agent 5G", lifespan=lifespan)
     # Only answer requests meant for this computer.
@@ -33,7 +37,8 @@ def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = Non
 
     @api.get("/api/status")
     def status() -> dict:
-        return {"apps": [a.view for a in watcher.apps], "problems": diary.recent()}
+        problems = [{**p, "report": diary.report(p["id"]), "steps": diary.steps(p["id"])} for p in diary.recent()]
+        return {"apps": [a.view for a in watcher.apps], "problems": problems, "ai": model is not None}
 
     @api.get("/")
     def page() -> FileResponse:
@@ -44,10 +49,19 @@ def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = Non
 
 def main() -> None:
     import uvicorn
+    from dotenv import load_dotenv
+
+    from .agent import make_model
+
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
+    load_dotenv(ROOT / ".env")
+    model = make_model() if os.environ.get("GOOGLE_API_KEY") else None
 
     folder = Path(os.environ.get("AGENT_APPS", ROOT / "apps"))
-    app = create_app(folder, os.environ.get("AGENT_DIARY", str(ROOT / "diary.db")))
+    app = create_app(folder, os.environ.get("AGENT_DIARY", str(ROOT / "diary.db")), model=model)
     print(f"Agent 5G is watching. Open http://localhost:{PORT}")
+    if model is None:
+        print("No AI key found, so you will get basic reports only. See .env.example.")
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 
 

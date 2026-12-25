@@ -2,9 +2,9 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stage 1 of 6 is built.** It watches an app and shows what is broken. It cannot change anything yet, and it does not use AI yet. The rest of this page describes the full plan.
+> **Status: stages 1 and 2 of 6 are built.** It watches an app, shows what is broken, and the AI explains why with proof. It cannot fix anything yet. So far it is tested with simulated containers and a simulated AI; tests with real ones come next. The rest of this page describes the full plan.
 
-## Try stage 1
+## Try it
 
 Needs Python 3.11 or newer and Docker Desktop. The commands are for Windows PowerShell.
 
@@ -12,8 +12,16 @@ Needs Python 3.11 or newer and Docker Desktop. The commands are for Windows Powe
 docker compose -f demo/docker-compose.yml up -d --build
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and paste it into `.env`. Without a key you still get alerts and a basic report. Then start it:
+
+```powershell
 .venv\Scripts\python -m agent5g.main
 ```
+
+**Privacy:** with a key, parts of the logs are sent to Google. Passwords, keys and email addresses are hidden first, but no filter is perfect. Google may use free-tier content to improve its products, so do not use the free tier with company or customer logs.
 
 Open http://localhost:8500, then break the demo shop and watch the page:
 
@@ -139,7 +147,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 ## Stages
 
 - [x] **1. Watch:** checks and a page with a green or red card for each part
-- [ ] **2. Explain:** the AI reads the logs and explains the cause with proof
+- [x] **2. Explain:** the AI reads the logs and explains the cause with proof
 - [ ] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
 - [ ] **4. Robot:** a small animated helper that shows what the agent is doing
 - [ ] **5. Remember:** search past problems and setup guides (RAG)

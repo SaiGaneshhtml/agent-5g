@@ -16,6 +16,8 @@
   .state { font-weight: 600; } .ok { color: var(--ok); } .broken { color: var(--bad); }
   .affected, .checking, .starting { color: var(--wait); }
   ul { list-style: none; margin: 0; padding: 0; } li { border-top: 1px solid var(--line); padding: 10px 0; }
+  h3 { font-size: 14px; margin: 12px 0 0; } summary { cursor: pointer; margin-top: 8px; }
+  code { display: block; font: 14px/1.5 ui-monospace, Consolas, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin-top: 6px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -34,7 +36,27 @@
   const time = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   const say = (id, text) => { const e = document.getElementById(id); if (e.textContent !== text) e.textContent = text; };
 
-  function draw({ apps, problems }) {
+  const opened = new Set(); // which "What I did" lists you opened, so a refresh does not close them
+
+  function explain(p) {
+    const r = p.report;
+    if (!r) return p.ended ? [] : [el('p', 'Finding the cause...', 'checking')];
+    const parts = [el('h3', 'Cause'), el('p', r.cause), el('h3', 'What people notice'), el('p', r.impact)];
+    if (r.proof.length) parts.push(el('h3', 'Proof'), ...r.proof.map(x => el('code', x.quote)));
+    parts.push(el('h3', 'What to do'), el('p', r.advice),
+      el('p', r.by_ai ? `Explained by AI. Confidence: ${r.confidence}. Tokens used: ${r.tokens}.` : 'Basic report, without AI.', 'soft'));
+    return parts;
+  }
+
+  function whatIDid(p) {
+    const box = el('details');
+    box.open = opened.has(p.id);
+    box.addEventListener('toggle', () => box.open ? opened.add(p.id) : opened.delete(p.id));
+    box.append(el('summary', 'What I did'), ...p.steps.map(s => el('p', `${time(s.time)}  ${s.text}`, 'soft')));
+    return box;
+  }
+
+  function draw({ apps, problems, ai }) {
     const labels = {};
     document.getElementById('apps').replaceChildren(...apps.flatMap(app => {
       const cards = el('div', '', 'cards');
@@ -52,11 +74,12 @@
     const unsure = apps.some(a => a.services.some(s => s.state !== 'ok'));
     say('summary', apps.some(a => !a.docker) ? 'Docker does not answer. Is Docker Desktop open?' : waiting ? 'Checking...' : broken.length ? `Broken: ${broken.join(', ')}` : unsure ? 'Something changed. Checking again...' : 'Everything is working.');
     const last = apps.map(a => a.checked).filter(Boolean).sort().at(-1);
-    say('checked', last ? `Last check: ${time(last)}` : '');
+    say('checked', last ? `Last check: ${time(last)}${ai ? '' : '. AI is off: no key is set.'}` : '');
     document.getElementById('diary').replaceChildren(...(problems.length ? problems.map(p => {
       const li = el('li');
       li.append(el('strong', `${p.app}: ${labels[p.app + '/' + p.service] ?? p.service}`), el('p', p.reason),
-        el('p', `Started ${time(p.started)}. ${p.ended ? `Ended ${time(p.ended)}.` : 'Still happening.'}`, 'soft'));
+        el('p', `Started ${time(p.started)}. ${p.ended ? `Ended ${time(p.ended)}.` : 'Still happening.'}`, 'soft'), ...explain(p));
+      if (p.steps.length) li.append(whatIDid(p));
       return li;
     }) : [el('li', 'No problems yet.')]));
   }
