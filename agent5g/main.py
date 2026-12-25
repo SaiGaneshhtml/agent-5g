@@ -19,9 +19,9 @@ ROOT = Path(__file__).parent.parent
 PORT = 8500
 
 
-def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = None, seconds: float = 10, model=None) -> FastAPI:
+def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = None, seconds: float = 10, models: list | None = None) -> FastAPI:
     apps, checker, diary = load_apps(apps_folder), checker or Checker(), Diary(diary_path)
-    explainer = Explainer(apps, checker, diary, model)
+    explainer = Explainer(apps, checker, diary, models)
     watcher = Watcher(apps, checker, diary, seconds, explainer.on_broken)
 
     @asynccontextmanager
@@ -38,7 +38,7 @@ def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = Non
     @api.get("/api/status")
     def status() -> dict:
         problems = [{**p, "report": diary.report(p["id"]), "steps": diary.steps(p["id"])} for p in diary.recent()]
-        return {"apps": [a.view for a in watcher.apps], "problems": problems, "ai": model is not None}
+        return {"apps": [a.view for a in watcher.apps], "problems": problems, "ai": bool(models)}
 
     @api.get("/")
     def page() -> FileResponse:
@@ -51,16 +51,16 @@ def main() -> None:
     import uvicorn
     from dotenv import load_dotenv
 
-    from .agent import make_model
+    from .agent import make_models
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     load_dotenv(ROOT / ".env")
-    model = make_model() if os.environ.get("GOOGLE_API_KEY") else None
+    models = make_models() if os.environ.get("GOOGLE_API_KEY") else None
 
     folder = Path(os.environ.get("AGENT_APPS", ROOT / "apps"))
-    app = create_app(folder, os.environ.get("AGENT_DIARY", str(ROOT / "diary.db")), model=model)
+    app = create_app(folder, os.environ.get("AGENT_DIARY", str(ROOT / "diary.db")), models=models)
     print(f"Agent 5G is watching. Open http://localhost:{PORT}")
-    if model is None:
+    if not models:
         print("No AI key found, so you will get basic reports only. See .env.example.")
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 

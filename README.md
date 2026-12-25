@@ -2,7 +2,7 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stages 1 and 2 of 6 are built.** It watches an app, shows what is broken, and the AI explains why with proof. It cannot fix anything yet. So far it is tested with simulated containers and a simulated AI; tests with real ones come next. The rest of this page describes the full plan.
+> **Status: stages 1 and 2 of 6 are built.** It watches an app, shows what is broken, and the AI explains why with proof. It cannot fix anything yet. The AI part passed four problems with real Gemini and simulated containers. Tests with real containers come next. The rest of this page describes the full plan.
 
 ## Try it
 
@@ -37,6 +37,8 @@ Run the tests, which do not need Docker:
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest
 ```
+
+With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems.
 
 ## The problem
 
@@ -137,7 +139,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 | Part | Choice |
 |---|---|
 | Agent | Python, LangGraph, LangChain |
-| AI model | Gemini API. The model can be changed in one place |
+| AI model | Gemini API, with a smaller backup model when the main one is busy. Both can be changed in one place |
 | Answer format | Pydantic |
 | Server | FastAPI |
 | Docker | Docker SDK for Python |

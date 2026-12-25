@@ -17,10 +17,10 @@ log = logging.getLogger("agent5g")
 
 
 class Explainer:
-    def __init__(self, apps: list[App], checker: Checker, diary: Diary, model=None):
+    def __init__(self, apps: list[App], checker: Checker, diary: Diary, models: list | None = None):
         self.apps = {a.name: a for a in apps}
         self.checker, self.diary = checker, diary
-        self.agent = Agent(model, checker, diary) if model else None
+        self.agent = Agent(models, checker, diary) if models else None
         self._pool = ThreadPoolExecutor(max_workers=2)
         self._busy: set[int] = set()
         self._lock = threading.Lock()

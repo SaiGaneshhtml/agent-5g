@@ -17,7 +17,7 @@ from agent5g.redact import redact
 def ask(ai, shop, world, diary, name="db"):
     service = next(s for s in shop.services if s.name == name)
     problem = {"id": diary.open("Shop", name, "Stopped"), "reason": "Stopped"}
-    return Agent(ai, world, diary).investigate(shop, service, problem)
+    return Agent([ai], world, diary).investigate(shop, service, problem)
 
 
 def test_looks_then_answers(shop, world, diary):
@@ -105,7 +105,7 @@ def wait(check, seconds=5):
 def explain(shop, world, diary, ai):
     world.stop("db")
     problem = diary.open("Shop", "db", "The container has stopped (exit code 0)")
-    explainer = Explainer([shop], world, diary, ai)
+    explainer = Explainer([shop], world, diary, [ai] if ai else None)
     for _ in range(3):  # the watcher calls it at every check
         explainer.on_broken(problem)
     found = wait(lambda: diary.report(problem))
@@ -144,7 +144,7 @@ def test_whole_flow(tmp_path, world):
     (tmp_path / "shop.yaml").write_text(yaml.safe_dump(SHOP))
     world.stop("db")
     ai = FakeAI([("get_status", {"service": "db"})], [report()])
-    api = create_app(tmp_path, str(tmp_path / "w.db"), world, seconds=0.02, model=ai)
+    api = create_app(tmp_path, str(tmp_path / "w.db"), world, seconds=0.02, models=[ai])
     with TestClient(api, base_url="http://localhost") as client:
         problem = wait(lambda: (p := client.get("/api/status").json()["problems"]) and p[0]["report"] and p[0])
     assert problem["service"] == "db" and problem["report"]["cause"] == "The database stopped."
@@ -153,9 +153,37 @@ def test_whole_flow(tmp_path, world):
 
 def test_real_gemini_model_accepts_the_tools(monkeypatch, shop, world):
     """Uses a made-up key and sends nothing. It only checks that the tools fit the Gemini library."""
-    from agent5g.agent import make_model
+    from agent5g.agent import make_models
     from agent5g.tools import Tools
     monkeypatch.setenv("GOOGLE_API_KEY", "not-a-real-key")
     monkeypatch.delenv("AI_MODEL", raising=False)
-    bound = make_model().bind_tools(Tools(shop, world).for_model())
-    assert "propose_fix" in str(bound.kwargs)
+    monkeypatch.delenv("AI_BACKUP_MODEL", raising=False)
+    models = make_models()
+    assert len(models) == 2
+    for model in models:
+        assert "propose_fix" in str(model.bind_tools(Tools(shop, world).for_model()).kwargs)
+
+
+def test_backup_model_helps_when_the_main_one_is_busy(shop, world, diary):
+    world.stop("db")
+    busy = FakeAI([("get_status", {"service": "db"})], RuntimeError("503"))
+    backup = FakeAI([("get_status", {"service": "db"})], [report()])
+    problem = {"id": diary.open("Shop", "db", "Stopped"), "reason": "Stopped"}
+    answer, _ = Agent([busy, backup], world, diary).investigate(shop, shop.services[0], problem)
+    assert answer.action == "start" and busy.calls == backup.calls == 2
+    assert "backup" in diary.steps(problem["id"])[1]["text"]
+
+
+def test_docker_offline_does_not_use_the_backup(shop, world, diary):
+    backup = FakeAI()
+    problem = {"id": diary.open("Shop", "db", "Stopped"), "reason": "Stopped"}
+    with pytest.raises(DockerOffline):
+        Agent([FakeAI(DockerOffline()), backup], world, diary).investigate(shop, shop.services[0], problem)
+    assert backup.calls == 0
+
+
+@pytest.mark.parametrize("advice", ["Run docker-compose start db.", "Use docker compose up -d db", "sudo rm -rf /data", "docker restart db now"])
+def test_commands_in_the_advice_are_sent_back(shop, world, diary, advice):
+    world.stop("db")
+    ai = FakeAI([("get_status", {"service": "db"})], [report(advice=advice)], [report(advice="Free space for the Docker environment, then start the database.")])
+    assert ask(ai, shop, world, diary)[0].advice.startswith("Free space") and ai.calls == 3

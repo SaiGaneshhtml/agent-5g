@@ -1,5 +1,6 @@
 """The tools the AI may use. They only read. Each result is kept as numbered proof: E1, E2, E3..."""
 
+import re
 from typing import Literal
 
 from langchain_core.tools import StructuredTool
@@ -10,6 +11,11 @@ from .config import App, Service
 from .redact import redact
 
 MAX_CHARS = 8000
+# A person might copy a command from the advice, so the AI may not write one.
+COMMAND = re.compile(
+    r"docker[- ]compose\s+(-|up|down|start|stop|restart|run|exec|rm|kill|build|pull|logs)"
+    r"|docker\s+(start|stop|restart|run|exec|rm|kill|build|pull|logs|system|volume|container|image)\s"
+    r"|\b(sudo|kubectl|systemctl|curl|rm|chmod|psql|bash)\s", re.I)
 
 
 class Proof(BaseModel):
@@ -89,6 +95,8 @@ class Tools:
                 wrong.append(f"{p.id} does not exist.")
             elif len(quote) < 4 or quote not in " ".join(self.proof[p.id].split()):
                 wrong.append(f"The quote for {p.id} is not in that proof. Copy the exact words.")
+        if any(COMMAND.search(t) for t in (report.cause, report.impact, report.advice)):
+            wrong.append("Do not write commands. Say what to do in words.")
         if report.action not in ("none", possible):
             wrong.append(f'The action "{report.action}" is not possible now. Use "{possible}" or "none".' if possible != "none" else 'No action is possible now. Use "none".')
         return wrong
