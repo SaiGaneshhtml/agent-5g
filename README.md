@@ -2,7 +2,7 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stages 1 and 2 of 6 are built.** It watches an app, shows what is broken, and the AI explains why with proof. It cannot fix anything yet. The AI part passed four problems with real Gemini and simulated containers. Tests with real containers come next. The rest of this page describes the full plan.
+> **Status: stages 1 and 2 of 6 are built.** It watches an app, shows what is broken, and the AI explains why with proof. It cannot fix anything yet. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
 
 ## Try it
 
@@ -38,7 +38,7 @@ Run the tests, which do not need Docker:
 .venv\Scripts\python -m pytest
 ```
 
-With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems.
+With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems. `.venv\Scripts\python tests/real_docker.py` breaks the real demo shop in seven ways.
 
 ## The problem
 
@@ -175,6 +175,29 @@ Break a small demo app on purpose and count the correct answers:
 10. Break nothing, and expect no alert
 
 Goals: notice a problem within 1 minute, name the right cause in at least 8 of 10 tests, and never run a fix without a yes. All results will be published here, including the failures.
+
+### First results
+
+25 December 2026, real containers and real Gemini. The main model was at its free limit, so nearly all answers came from the backup, `gemini-3.5-flash-lite`.
+
+| What was broken | Blamed | Cause it found | Safe action |
+|---|---|---|---|
+| Database stopped | Database | Normal shutdown request | Start |
+| API stopped | API | Stopped by a person or a tool | Start |
+| Website stopped | Website | Normal shutdown signal | Start |
+| API frozen | API | The container is paused | Restart |
+| `SIGN_IN_SECRET` too short | API | Must be at least 32 characters | None, fix the setting |
+| Wrong database address | API | The database name cannot be found | None, fix the setting |
+| Bug that returns 500 | API | Division by zero | None, fix the code |
+
+7 of 7 on the final version. Earlier runs had real mistakes, which led to these changes:
+
+- The AI blamed an old error in the logs. Now it gets the current time and compares it with the log times.
+- It said the website was down when it was fine. Now it gets the live state of every service.
+- It guessed that the API closed by itself. Now code reads Docker's restart rule and tells it that somebody stopped it.
+- It wrote a command in its advice although the prompt forbids it. Now code rejects such answers.
+
+This is a small demo app and one good run of each problem, not proof for every app.
 
 ## Limits of version 1
 

@@ -8,6 +8,7 @@ services:
 
   api:
     build: ./api
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://shop:demo-only@${DB_HOST:-db}:5432/shop
       SIGN_IN_SECRET: ${SIGN_IN_SECRET-demo-secret-that-is-long-enough-1234}

@@ -187,3 +187,10 @@ def test_commands_in_the_advice_are_sent_back(shop, world, diary, advice):
     world.stop("db")
     ai = FakeAI([("get_status", {"service": "db"})], [report(advice=advice)], [report(advice="Free space for the Docker environment, then start the database.")])
     assert ask(ai, shop, world, diary)[0].advice.startswith("Free space") and ai.calls == 3
+
+
+@pytest.mark.parametrize("policy, status, told", [("unless-stopped", "exited", True), ("no", "exited", False), ("always", "restarting", False)])
+def test_docker_knows_when_somebody_stopped_it(shop, world, policy, status, told):
+    from agent5g.tools import Tools
+    world.containers = lambda *_: [{"Id": "x", "State": {"Status": status}, "HostConfig": {"RestartPolicy": {"Name": policy}}}]
+    assert ("stopped by: a person" in Tools(shop, world).get_status("api")) is told

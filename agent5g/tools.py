@@ -77,6 +77,10 @@ class Tools:
             lines += [f"status: {state['Status']}", f"exit code: {state.get('ExitCode')}", f"out of memory: {state.get('OOMKilled')}",
                       f"health: {(state.get('Health') or {}).get('Status', 'not measured')}", f"restarts: {c.get('RestartCount')}",
                       f"started: {state.get('StartedAt')}", f"finished: {state.get('FinishedAt')}", f"error: {state.get('Error') or 'none'}"]
+            policy = ((c.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name")
+            if state["Status"] == "exited" and policy in ("always", "unless-stopped"):
+                # A fact from Docker's own rules, so the AI does not have to guess.
+                lines.append("stopped by: a person or a tool. Docker restarts this container by itself after a crash, so it did not stop on its own")
         return self._keep(f"{s.name} container", "\n".join(lines))
 
     def read_logs(self, service: str, lines: int = 60) -> str:
