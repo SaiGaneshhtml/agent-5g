@@ -56,8 +56,8 @@ def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = Non
         jobs.stop()
 
     api = FastAPI(title="Agent 5G", lifespan=lifespan)
-    # Only answer requests meant for this computer.
-    api.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    # Only answer requests meant for this computer. The third name is what containers on it use, so a watched app may show its health.
+    api.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "host.docker.internal"])
 
     @api.middleware("http")
     async def only_our_page(request: Request, call_next):

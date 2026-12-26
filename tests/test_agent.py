@@ -136,3 +136,4 @@ def test_page_status_and_wrong_host(tmp_path):
         assert "Agent 5G" in client.get("/").text
         assert client.get("/api/status").json()["apps"][0]["name"] == "Shop"
         assert client.get("/api/status", headers={"host": "evil.example"}).status_code == 400
+        assert client.get("/api/status", headers={"host": "host.docker.internal:8500"}).status_code == 200  # a watched app in a container
