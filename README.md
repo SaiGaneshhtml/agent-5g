@@ -1,5 +1,11 @@
 # Agent 5G
 
+<!-- portfolio-status: done -->
+<!-- portfolio-problem: When part of an app goes down, someone has to dig through logs to learn why. -->
+<!-- portfolio-why: Until the real cause is found, users are stuck and guesses waste time. -->
+<!-- portfolio-solution: An AI agent finds the cause, shows proof and offers a safe fix. Nothing runs without your yes. -->
+<!-- portfolio-thumbnail: docs/screenshots/cause.webp -->
+
 [![Tests](https://github.com/SaiGaneshhtml/agent-5g/actions/workflows/tests.yml/badge.svg)](https://github.com/SaiGaneshhtml/agent-5g/actions/workflows/tests.yml)
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
