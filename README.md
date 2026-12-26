@@ -6,6 +6,10 @@ An AI agent that watches any app running in Docker. When something breaks, it fi
 
 > **Status:** version 1 works. It watches an app, the AI explains what broke with proof, it can start or restart a container after your yes, and it remembers past problems. It is tested on two real demo apps in Docker, see [results](#results).
 
+[![Agent 5G finds out why the database stopped, asks for a yes and starts it again](docs/demo.gif)](docs/demo.mp4)
+
+The demo takes about two minutes: a stopped database that it can fix, a wrong setting that it cannot, and a search in its memory. Real containers and real Gemini answers. Only the waiting is shown faster. [Watch it as a video](docs/demo.mp4).
+
 ## Try it with the demo shop
 
 You need only Docker Desktop. The commands are for Windows PowerShell; on Mac and Linux use `cp` for `Copy-Item`.
@@ -217,8 +221,6 @@ Joining both lists gave the same result as meaning alone, so that code was remov
 - [x] **4. Robot:** a small animated helper that shows what the agent is doing right now
 - [x] **5. Remember:** search past problems and setup guides (RAG)
 - [x] **6. Share it:** run it in Docker, watch any app, and prove it with a second app
-
-Still to come: a demo video.
 
 **Ideas for later:** a second AI model for difficult cases, open models from Hugging Face, email or Slack alerts, Kubernetes.
 
