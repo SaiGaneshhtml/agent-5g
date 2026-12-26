@@ -33,6 +33,7 @@ summary { cursor: pointer; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .steps { display: grid; gap: 4px; margin-top: 8px; }
 .sign-in { margin-top: 24px; display: grid; gap: 8px; max-width: 420px; } .sign-in div { display: flex; gap: 8px; } .sign-in input { flex: 1; min-width: 0; }
+.search { margin: 12px 0 24px; display: grid; gap: 8px; } .search div { display: flex; gap: 8px; } .search input { flex: 1; min-width: 0; } .text { white-space: pre-wrap; }
 .diary li { display: grid; gap: 2px; padding: 14px 0; border-top: 1px solid var(--line); } .diary { margin-top: 12px; }
 .problem.quiet { border: 1px solid var(--line); }
 .proof code { white-space: pre-wrap; }

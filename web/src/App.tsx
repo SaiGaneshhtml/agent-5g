@@ -3,6 +3,7 @@ import { Problem, Service, State, Status, WatchedApp, day, getStatus, send, time
 import { feel } from './mood';
 import { ProblemCard } from './ProblemCard';
 import { Robot } from './Robot';
+import { Search } from './Search';
 import { SignIn } from './SignIn';
 
 const WORDS: Record<State, string> = {
@@ -114,6 +115,7 @@ export function App() {
 
       <section>
         <h2>Diary</h2>
+        {status?.signed_in && <Search />}
         {past.length ? <ul className="diary">{past.map(p => <DiaryRow key={p.id} problem={p} />)}</ul> : <p className="soft">No past problems yet.</p>}
       </section>
     </main>

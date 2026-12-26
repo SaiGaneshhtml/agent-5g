@@ -2,7 +2,7 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stages 1 to 4 of 6 are built.** It watches an app, the AI explains what broke with proof, and it can start or restart a container after your yes. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
+> **Status: stages 1 to 5 of 6 are built.** It watches an app, the AI explains what broke with proof, it can start or restart a container after your yes, and it remembers past problems. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
 
 ## Try it
 
@@ -26,7 +26,7 @@ cd ..
 .venv\Scripts\python -m agent5g.main
 ```
 
-**Privacy:** with a key, parts of the logs are sent to Google. Passwords, keys and email addresses are hidden first, but no filter is perfect. Google may use free-tier content to improve its products, so do not use the free tier with company or customer logs.
+**Privacy:** with a key, parts of the logs, your guides and past problems are sent to Google. Passwords, keys and email addresses are hidden first, but no filter is perfect. Google may use free-tier content to improve its products, so do not use the free tier with company or customer logs.
 
 Open http://localhost:8500, then break the demo shop and watch the page:
 
@@ -45,7 +45,7 @@ Run the tests, which do not need Docker:
 
 The page has its own tests: run `npm test` in the `web` folder.
 
-With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems. `.venv\Scripts\python tests/real_docker.py` breaks the real demo shop in seven ways.
+With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems. `.venv\Scripts\python tests/real_docker.py` breaks the real demo shop in seven ways. `.venv\Scripts\python tests/real_search.py` measures the search.
 
 ## The problem
 
@@ -128,7 +128,7 @@ services:
 - It never deletes anything, and never changes data, passwords or settings.
 - Passwords and keys are removed from logs before the AI sees them.
 - Text inside logs is information, never an instruction.
-- Code checks that the proof the AI gives really exists.
+- Code checks that the proof the AI gives really exists, and that it is not from before the last good check.
 - It says "not sure" when it is not sure.
 
 ## Why it is agentic AI
@@ -140,8 +140,30 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 | `check_health` | Tests a website or API address |
 | `get_status` | Reads a container's state |
 | `read_logs` | Reads recent log lines |
-| `search_diary` | Finds similar past problems (stage 5) |
+| `search_diary` | Finds similar past problems and parts of your guides |
 | `propose_fix` | Suggests a safe action, then waits for a yes |
+
+## How it remembers (RAG)
+
+The AI model knows nothing about your app. So before it answers, it can search two places: problems from the diary that are over, and guides you write in the `guides` folder as `.md` files.
+
+1. **Chunk:** a guide is cut at its headings, so one chunk is one topic. A long part is cut between paragraphs at about 900 characters, and the last paragraph is repeated in the next chunk. A past problem is one chunk: what was seen, the cause, the advice and how it ended.
+2. **Embed:** Gemini turns each chunk into 768 numbers. Each text is embedded only once, and again only if it changes.
+3. **Search:** the question becomes numbers too, and the closest chunks win. If nothing is close enough, it returns nothing. If Google does not answer, it searches by words.
+4. **Use:** the AI gets up to three chunks. The page names the ones that helped.
+
+A memory is never proof. The same error can have a new cause, so code rejects an answer that uses a memory as proof for today.
+
+There is no separate vector database. With a few hundred chunks, comparing all of them takes a few milliseconds.
+
+`tests/real_search.py` measured it on 26 December 2026 with 16 chunks, 14 questions that have an answer and 9 that do not:
+
+| Search | Right text first | Right text in the first three | Correctly finds nothing |
+|---|---|---|---|
+| By words (BM25) | 10 of 14 | 11 of 14 | 9 of 9 |
+| By meaning (embeddings) | 13 of 14 | 14 of 14 | 9 of 9 |
+
+Joining both lists gave the same result as meaning alone, so that code was removed. The limit for "close enough" was chosen with these same questions, so real use may be less perfect.
 
 ## Technology
 
@@ -153,6 +175,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 | Server | FastAPI |
 | Docker | Docker SDK for Python |
 | Diary | SQLite, so it works when the watched database is down |
+| Search | Gemini embeddings, saved in the same SQLite file |
 | Screen | React and TypeScript |
 
 ## Stages
@@ -161,7 +184,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 - [x] **2. Explain:** the AI reads the logs and explains the cause with proof
 - [x] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
 - [x] **4. Robot:** a small animated helper that shows what the agent is doing right now
-- [ ] **5. Remember:** search past problems and setup guides (RAG)
+- [x] **5. Remember:** search past problems and setup guides (RAG)
 - [ ] **6. Prove it:** published test results, a second app and a demo video
 
 Stages 1 to 3 are the first complete version.
@@ -199,9 +222,9 @@ Goals: notice a problem within 1 minute, name the right cause in at least 8 of 1
 | Wrong database address | API | The database name cannot be found | No button. A person must fix the setting |
 | Bug that returns 500 | API | Division by zero | No button. A person must fix the code |
 
-7 of 7 on the final version. Earlier runs had real mistakes, which led to these changes:
+7 of 7 on the final version, and again 7 of 7 on 26 December with the memory. Earlier runs had real mistakes, which led to these changes:
 
-- The AI blamed an old error in the logs. Now it gets the current time and compares it with the log times.
+- The AI blamed an old error in the logs. A stricter prompt was not enough, and with the memory it even found "support" for the wrong answer. Now code marks every log line from before the last good check as old and refuses it as proof.
 - It said the website was down when it was fine. Now it gets the live state of every service.
 - It guessed that the API closed by itself. Now code reads Docker's restart rule and tells it that somebody stopped it.
 - It offered no fix for a frozen container, because it did not know that a restart wakes it. Now it is told which action is possible.
@@ -213,4 +236,6 @@ This is a small demo app and one good run of each problem, not proof for every a
 
 - It watches apps on the same computer only.
 - It does not fix bugs in code. It shows where the error is.
+- A real warning that was written before the last good check is shown to the AI, but cannot be used as proof.
+- The search is measured on a small set of examples only.
 - On Gemini's free tier, Google may use what is sent to improve its products, so do not use it with private or company logs.

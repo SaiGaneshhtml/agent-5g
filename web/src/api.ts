@@ -5,7 +5,7 @@ export interface WatchedApp { name: string; docker: boolean; checked: string | n
 
 export interface Report {
   id: number; by_ai: boolean; tokens: number; cause: string; impact: string; confidence: 'low' | 'medium' | 'high';
-  proof: { id: string; quote: string }[]; action: 'start' | 'restart' | 'none'; advice: string; command: string | null;
+  proof: { id: string; quote: string }[]; action: 'start' | 'restart' | 'none'; advice: string; command: string | null; memories?: string[];
 }
 
 export interface Problem {
@@ -16,6 +16,8 @@ export interface Problem {
   steps?: { time: string; text: string }[]; fixes?: { action: string; time: string; result: string }[];
 }
 
+export interface Found { title: string; text: string }
+
 export interface Status { signed_in: boolean; password_ready: boolean; ai: boolean; apps: WatchedApp[]; problems: Problem[] }
 
 export async function getStatus(): Promise<Status> {
@@ -25,9 +27,9 @@ export async function getStatus(): Promise<Status> {
 }
 
 /** Sends a button press. Throws an error with a sentence a person can read. */
-export async function send(path: string, body: object = {}): Promise<void> {
+export async function send(path: string, body: object = {}): Promise<unknown> {
   const response = await fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (response.ok) return;
+  if (response.ok) return response.json();
   const answer = await response.json().catch(() => null);
   throw new Error(typeof answer?.detail === 'string' ? answer.detail : 'That did not work. Please try again.');
 }

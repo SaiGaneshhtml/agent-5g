@@ -65,6 +65,7 @@ export function ProblemCard({ problem, refresh }: { problem: Problem; refresh: (
               <ul className="proof">{report.proof.map((p, i) => <li key={i}><code>{p.quote}</code></li>)}</ul>
             </div>
           )}
+          {!!report.memories?.length && <p className="soft">Helped by: {report.memories.join('; ')}</p>}
           <h4>What to do</h4>
           <p>{report.advice}</p>
           {report.command && <pre>{report.command}</pre>}

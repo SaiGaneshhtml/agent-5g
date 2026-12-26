@@ -23,9 +23,11 @@ class AppWatcher:
         needs = {s.name: s.needs for s in app.services}
         self.needs = {s.name: all_needs(s.name, needs) for s in app.services}
         self.fails = {s.name: 0 for s in app.services}
+        self.last_good: dict[str, str] = {}  # when each service last passed a check
         self.view: dict = {"name": app.name, "docker": True, "checked": None, "services": []}
 
     def check(self) -> None:
+        began = now()
         try:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 answers = pool.map(lambda s: self.checker.service(self.app, s), self.app.services)
@@ -34,6 +36,7 @@ class AppWatcher:
             # We cannot see the containers, so do not blame any of them.
             self.view = {**self.view, "docker": False, "checked": now()}
             return
+        self.last_good |= {name: began for name, r in results.items() if r.health == "ok"}
         self.decide(results)
 
     def decide(self, results: dict[str, Result]) -> None:
@@ -62,7 +65,7 @@ class AppWatcher:
                 self.diary.close(self.app.name, name)
             elif self.fails[name] >= FAILS_BEFORE_ALERT:
                 state = "broken"
-                broken.append(self.diary.open(self.app.name, name, result.reason))
+                broken.append(self.diary.open(self.app.name, name, result.reason, self.last_good.get(name)))
             else:
                 state = "down" if paused else "checking"
 

@@ -10,6 +10,7 @@ from .checks import Checker, DockerOffline
 from .config import App, Service
 from .diary import MAX_TRIES, Diary
 from .jobs import Jobs
+from .memory import Memory
 from .tools import Report
 
 AI_USES_PER_HOUR = 10  # protects the free limit if something breaks again and again
@@ -17,10 +18,10 @@ log = logging.getLogger("agent5g")
 
 
 class Explainer:
-    def __init__(self, apps: list[App], checker: Checker, diary: Diary, jobs: Jobs, models: list | None = None):
+    def __init__(self, apps: list[App], checker: Checker, diary: Diary, jobs: Jobs, models: list | None = None, memory: Memory | None = None):
         self.apps = {a.name: a for a in apps}
         self.checker, self.diary, self.jobs = checker, diary, jobs
-        self.agent = Agent(models, checker, diary) if models else None
+        self.agent = Agent(models, checker, diary, memory) if models else None
         self._lock = threading.Lock()
         self._ai_times: deque[float] = deque()
 

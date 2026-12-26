@@ -32,6 +32,8 @@ class Diary:
             self._db.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS one_open ON problems(app, service) WHERE ended IS NULL"
             )
+            # The last good check before a problem began.
+            self._db.execute("CREATE TABLE IF NOT EXISTS last_good (problem_id INTEGER PRIMARY KEY REFERENCES problems(id), time TEXT NOT NULL)")
             # What the agent did, one line at a time.
             self._db.execute(
                 """CREATE TABLE IF NOT EXISTS steps (
@@ -65,10 +67,12 @@ class Diary:
             self._db.execute("CREATE TABLE IF NOT EXISTS paused (app TEXT PRIMARY KEY)")
             # "Later" was pressed. One reminder for each problem.
             self._db.execute("CREATE TABLE IF NOT EXISTS reminders (problem_id INTEGER PRIMARY KEY, at TEXT NOT NULL)")
+            # The numbers of each searchable text, see memory.py. They can always be made again.
+            self._db.execute("CREATE TABLE IF NOT EXISTS vectors (key TEXT PRIMARY KEY, mark TEXT NOT NULL, numbers BLOB NOT NULL)")
             # A fix that was cut off when the agent stopped must not look like it is still running.
             self._db.execute("UPDATE fixes SET result = 'unknown' WHERE result = 'running'")
 
-    def open(self, app: str, service: str, reason: str) -> int:
+    def open(self, app: str, service: str, reason: str, last_good: str | None = None) -> int:
         """Saves a problem, or finds the one that is already open. Returns its number."""
         with self._lock, self._db:
             self._db.execute(
@@ -78,6 +82,8 @@ class Diary:
             row = self._db.execute(
                 "SELECT id FROM problems WHERE app = ? AND service = ? AND ended IS NULL", (app, service)
             ).fetchone()
+            if last_good:
+                self._db.execute("INSERT OR IGNORE INTO last_good VALUES (?, ?)", (row["id"], last_good))
             return row["id"]
 
     def close(self, app: str, service: str) -> None:
@@ -94,7 +100,7 @@ class Diary:
 
     def problem(self, problem_id: int) -> dict | None:
         with self._lock:
-            row = self._db.execute("SELECT * FROM problems WHERE id = ?", (problem_id,)).fetchone()
+            row = self._db.execute("SELECT p.*, g.time AS last_good FROM problems p LEFT JOIN last_good g ON g.problem_id = p.id WHERE p.id = ?", (problem_id,)).fetchone()
         return dict(row) if row else None
 
     def step(self, problem_id: int, text: str) -> None:
@@ -127,6 +133,28 @@ class Diary:
         with self._lock:
             rows = self._db.execute("SELECT * FROM problems ORDER BY id DESC LIMIT ?", (limit,))
             return [dict(r) for r in rows]
+
+    def explained(self, limit: int = 200) -> list[dict]:
+        """Problems that are over, with their last AI explanation and their fixes. The newest come first."""
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT p.*, r.content FROM problems p JOIN reports r
+                   ON r.id = (SELECT MAX(id) FROM reports WHERE problem_id = p.id AND by_ai = 1)
+                   WHERE p.ended IS NOT NULL ORDER BY p.id DESC LIMIT ?""", (limit,)).fetchall()
+        return [{**{k: r[k] for k in ("id", "app", "service", "reason", "started")}, **{k: v for k, v in json.loads(r["content"]).items() if k in ("cause", "advice")},
+                 "fixes": self.fixes(r["id"])} for r in rows]
+
+    def vectors(self) -> dict[str, tuple[str, bytes]]:
+        with self._lock:
+            return {r["key"]: (r["mark"], r["numbers"]) for r in self._db.execute("SELECT * FROM vectors")}
+
+    def save_vectors(self, rows: list[tuple[str, str, bytes]]) -> None:
+        with self._lock, self._db:
+            self._db.executemany("INSERT OR REPLACE INTO vectors VALUES (?, ?, ?)", rows)
+
+    def forget_vectors(self, keys: set[str]) -> None:
+        with self._lock, self._db:
+            self._db.executemany("DELETE FROM vectors WHERE key = ?", [(k,) for k in keys])
 
     def tries(self, app: str, service: str) -> int:
         """How many fixes ran for this service in the last 30 minutes."""

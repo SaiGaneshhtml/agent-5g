@@ -14,6 +14,8 @@ from agent5g.explainer import AI_USES_PER_HOUR, Explainer
 from agent5g.jobs import Jobs
 from agent5g.main import create_app
 from agent5g.redact import redact
+from agent5g.tools import Report, Tools
+from agent5g.watcher import AppWatcher
 
 
 def ask(ai, shop, world, diary, name="db"):
@@ -197,3 +199,31 @@ def test_docker_knows_when_somebody_stopped_it(shop, world, policy, status, told
     from agent5g.tools import Tools
     world.containers = lambda *_: [{"Id": "x", "State": {"Status": status}, "HostConfig": {"RestartPolicy": {"Name": policy}}}]
     assert ("stopped by: a person" in Tools(shop, world).get_status("api")) is told
+
+
+OLD_AND_NEW = "2026-12-26T10:00:00.1Z ERROR cannot reach the database\n  more about it\n2026-12-26T10:05:09.1Z INFO goodbye"
+
+
+def test_old_log_lines_are_marked_and_refused_as_proof(shop, world):
+    world.stop("api")
+    world.log["api"] = OLD_AND_NEW
+    tools = Tools(shop, world, last_good="2026-12-26T10:05:00+00:00")
+    shown = tools.read_logs("api")
+    assert shown.index("OLD LINES") < shown.index("cannot reach") < shown.index("more about it") < shown.index("NEW LINES") < shown.index("goodbye")
+    check = lambda quote: tools.problems_with(Report.model_validate(report(proof=[{"id": "E1", "quote": quote}])[1]), "start")
+    assert "old line" in check("cannot reach the database")[0] and check("INFO goodbye") == []
+
+
+def test_without_a_good_check_no_line_is_called_old(shop, world):
+    world.log["api"] = OLD_AND_NEW
+    assert "OLD LINES" not in Tools(shop, world).read_logs("api")
+
+
+def test_the_last_good_check_is_saved_with_the_problem(shop, world, diary):
+    watcher = AppWatcher(shop, world, diary)
+    watcher.check()
+    good = watcher.last_good["db"]
+    world.stop("db")
+    watcher.check(), watcher.check(), watcher.check()
+    problem = diary.recent(1)[0]
+    assert diary.problem(problem["id"])["last_good"] == good and "last_good" not in problem

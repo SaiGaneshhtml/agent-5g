@@ -21,12 +21,15 @@ from fastapi.testclient import TestClient
 from agent5g.agent import make_models
 from agent5g.auth import hash_password
 from agent5g.main import create_app
+from agent5g.memory import make_embedder
 from agent5g.tools import COMMAND
 
 NORMAL = "up -d --wait"
 # Words that show a wrong answer: blaming an old error in the logs, or a service that still works.
 WRONG = {"stop_api": ["resol", "reach", "connect"], "stop_database": ["website"]}
 # name: (how to break it, settings, how to repair it, the service to blame, allowed actions, a word the cause must have)
+# A guide about a setting has nothing to do with a container that was only stopped or frozen.
+NOT_HELPED = ["DB_HOST", "SIGN_IN_SECRET", "BUG"]
 PROBLEMS = {
     # These come first, before the two-try limit could remove the action and hide a wrong answer.
     "short_secret": ("up -d --no-deps api", {"SIGN_IN_SECRET": "short"}, NORMAL, "api", {"none"}, "sign_in_secret"),
@@ -56,7 +59,8 @@ def main() -> None:
     load_dotenv(ROOT / ".env")
     names = sys.argv[1:] or list(PROBLEMS)
     password = secrets.token_urlsafe(16)  # only for this run
-    api = create_app(ROOT / "apps", str(Path(tempfile.mkdtemp()) / "d.db"), seconds=2, models=make_models(), password_hash=hash_password(password))
+    api = create_app(ROOT / "apps", str(Path(tempfile.mkdtemp()) / "d.db"), seconds=2, models=make_models(), password_hash=hash_password(password),
+                     guides=ROOT / "guides", embedder=make_embedder())
     passed = 0
     with TestClient(api, base_url="http://localhost", headers={"origin": "http://localhost"}) as client:
         client.post("/api/sign-in", json={"password": password}).raise_for_status()
@@ -84,11 +88,12 @@ def main() -> None:
             text = f"{report['cause']} {report['impact']}".lower() if report else ""
             good = bool(fixed in ("fixed", "not possible") and blamed == [blame] and report and report["by_ai"] and report["action"] in actions
                         and any(w in report["cause"].lower() for w in words.split()) and not COMMAND.search(report["advice"])
-                        and not any(w in text for w in WRONG.get(name, [])))
+                        and not any(w in text for w in WRONG.get(name, []))
+                        and not (settings == {} and any(w in m for w in NOT_HELPED for m in report["memories"])))
             passed += good
             print(f"{'PASS' if good else 'FAIL'}  {name} ({time.monotonic() - start:.0f} s). Blamed: {blamed}. Fix: {fixed}")
             if report:
-                print(f"      Cause: {report['cause']}\n      Impact: {report['impact']}\n      Action: {report['action']}. Advice: {report['advice']}\n      Proof: {[p['quote'] for p in report['proof']]}")
+                print(f"      Cause: {report['cause']}\n      Impact: {report['impact']}\n      Action: {report['action']}. Advice: {report['advice']}\n      Proof: {[p['quote'] for p in report['proof']]}\n      Helped by: {report['memories']}. Tokens: {report['tokens']}")
             print(flush=True)
     print(f"{passed} of {len(names)} passed")
 

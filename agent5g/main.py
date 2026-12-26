@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import HOURS, SignIn
@@ -18,6 +18,7 @@ from .diary import MAX_TRIES, Diary
 from .explainer import Explainer
 from .fixer import Fixer, Refused
 from .jobs import Jobs
+from .memory import Memory
 from .watcher import Watcher
 
 ROOT = Path(__file__).parent.parent
@@ -34,11 +35,16 @@ class Yes(BaseModel):
     report_id: int
 
 
+class Question(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+
+
 def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = None, seconds: float = 10,
-               models: list | None = None, password_hash: str | None = None, **fixer_options) -> FastAPI:
+               models: list | None = None, password_hash: str | None = None, guides: Path | None = None, embedder=None, **fixer_options) -> FastAPI:
     apps, checker, diary = load_apps(apps_folder), checker or Checker(), Diary(diary_path)
     jobs, sign = Jobs(), SignIn(password_hash)
-    explainer = Explainer(apps, checker, diary, jobs, models)
+    memory = Memory(diary, guides, embedder)
+    explainer = Explainer(apps, checker, diary, jobs, models, memory)
     fixer = Fixer(checker, diary, explainer, jobs, **fixer_options)
     watcher = Watcher(apps, checker, diary, seconds, explainer.on_broken)
 
@@ -137,6 +143,10 @@ def create_app(apps_folder: Path, diary_path: str, checker: Checker | None = Non
             raise HTTPException(409, "I remind you only once, and only while it is broken.")
         return {"ok": True}
 
+    @api.post("/api/search", dependencies=[Depends(must_sign_in)])
+    def search(question: Question) -> list[dict]:
+        return [{"title": c.title, "text": c.text} for c in memory.search(question.text, limit=5)]
+
     @api.post("/api/apps/{name}/{what}", dependencies=[Depends(must_sign_in)])
     def pause(name: str, what: str) -> dict:
         if name not in explainer.apps or what not in ("pause", "resume"):
@@ -158,13 +168,15 @@ def main() -> None:
     from dotenv import load_dotenv
 
     from .agent import make_models
+    from .memory import make_embedder
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
     load_dotenv(ROOT / ".env")
     models = make_models() if os.environ.get("GOOGLE_API_KEY") else None
     password_hash = os.environ.get("AGENT_PASSWORD_HASH")
     folder = Path(os.environ.get("AGENT_APPS", ROOT / "apps"))
-    app = create_app(folder, os.environ.get("AGENT_DIARY", str(ROOT / "diary.db")), models=models, password_hash=password_hash)
+    app = create_app(folder, os.environ.get("AGENT_DIARY", str(ROOT / "diary.db")), models=models, password_hash=password_hash,
+                     guides=Path(os.environ.get("AGENT_GUIDES", ROOT / "guides")), embedder=make_embedder() if models else None)
     print(f"Agent 5G is watching. Open http://localhost:{PORT}")
     if models is None:
         print("No AI key found, so you will get basic reports only. See .env.example.")
