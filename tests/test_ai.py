@@ -227,3 +227,10 @@ def test_the_last_good_check_is_saved_with_the_problem(shop, world, diary):
     watcher.check(), watcher.check(), watcher.check()
     problem = diary.recent(1)[0]
     assert diary.problem(problem["id"])["last_good"] == good and "last_good" not in problem
+
+
+def test_killed_is_not_the_same_as_out_of_memory(shop, world):
+    world.state["db"] = {"Status": "exited", "ExitCode": 137, "OOMKilled": False}
+    assert "not out of memory" in Tools(shop, world).get_status("db")
+    world.state["db"]["OOMKilled"] = True
+    assert "killed by" not in Tools(shop, world).get_status("db")

@@ -1,0 +1,21 @@
+# A second demo app, different from the shop on purpose: Node.js, Redis and a background worker.
+# Start it with: docker compose -f demo-notes/docker-compose.yml up -d --build
+name: agent5g-notes
+services:
+  notes:
+    build: ./app
+    restart: unless-stopped
+    ports: ["127.0.0.1:8091:3000"]
+    environment: { NOTES_LIMIT: "${NOTES_LIMIT:-100}" }
+    depends_on: { cache: { condition: service_healthy } }
+
+  worker:
+    build: ./app
+    command: node worker.js
+    restart: unless-stopped
+    depends_on: { cache: { condition: service_healthy } }
+
+  cache:
+    image: redis:7-alpine
+    command: redis-server --save "" --maxmemory ${CACHE_MEMORY:-50mb}
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 3s, retries: 10 }

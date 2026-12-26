@@ -182,7 +182,8 @@ def main() -> None:
         print("No AI key found, so you will get basic reports only. See .env.example.")
     if not password_hash:
         print("No password is set, so nobody can fix anything. Run: python -m agent5g.setup")
-    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
+    # Only this computer may connect. Inside a container the port mapping in docker-compose.yml takes care of that.
+    uvicorn.run(app, host=os.environ.get("AGENT_HOST", "127.0.0.1"), port=PORT, log_level="warning")
 
 
 if __name__ == "__main__":

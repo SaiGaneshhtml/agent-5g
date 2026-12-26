@@ -1,0 +1,35 @@
+# Runs Agent 5G itself. Start it with: docker compose up -d --build
+name: agent-5g
+services:
+  agent:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:${AGENT_PORT:-8500}:8500"] # only this computer can open it
+    environment:
+      DOCKER_HOST: tcp://docker-gate:2375
+    volumes:
+      - ./.env:/app/.env
+      - ./apps:/app/apps
+      - ./guides:/app/guides:ro
+      - diary:/data
+    extra_hosts: ["host.docker.internal:host-gateway"] # to open the addresses of apps on this computer
+    networks: [default, gate]
+    depends_on: [docker-gate]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Whoever can talk to Docker freely controls the whole computer. So the agent only gets through this gate.
+  docker-gate:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-gate.conf:/etc/nginx/nginx.conf:ro
+    networks: [gate]
+
+volumes:
+  diary:
+
+networks:
+  gate:
+    internal: true

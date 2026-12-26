@@ -1,5 +1,6 @@
 """Looks at the watched app. Everything here only reads. Nothing is ever changed."""
 
+import os
 from dataclasses import dataclass
 from typing import Literal
 
@@ -55,10 +56,16 @@ class Checker:
             parts.append(raw.decode("utf-8", "replace"))
         return "\n".join(parts)
 
+    @staticmethod
+    def _route(address: str) -> httpx.URL:
+        """Inside a container, "localhost" is the container itself. So this goes to the computer around it."""
+        url, computer = httpx.URL(address), os.environ.get("AGENT_LOCALHOST")
+        return url.copy_with(host=computer) if computer and url.host in ("localhost", "127.0.0.1") else url
+
     def answer(self, address: str) -> tuple[Result, str]:
         """Opens an address. Returns the result and the start of the text it sent back."""
         try:
-            response = httpx.get(address, timeout=5)
+            response = httpx.get(self._route(address), headers={"Host": httpx.URL(address).netloc.decode()}, timeout=5)
         except httpx.TimeoutException:
             return Result("failing", "No answer in 5 seconds"), ""
         except httpx.HTTPError:

@@ -27,7 +27,7 @@ def main() -> None:
             break
     # Only a scrambled form is saved. Nobody can turn it back into your password.
     save(ENV, "AGENT_PASSWORD_HASH", hash_password(password))
-    print("Saved. Start Agent 5G again: python -m agent5g.main")
+    print("Saved. Now start Agent 5G, or restart it if it is already running.")
 
 
 if __name__ == "__main__":

@@ -109,6 +109,9 @@ class Tools:
             if state["Status"] == "exited" and policy in ("always", "unless-stopped"):
                 # A fact from Docker's own rules, so the AI does not have to guess.
                 lines.append("stopped by: a person or a tool. Docker restarts this container by itself after a crash, so it did not stop on its own")
+            if state["Status"] == "exited" and state.get("ExitCode") == 137 and not state.get("OOMKilled"):
+                # 137 often means "out of memory", so the AI jumps to that. Docker knows better.
+                lines.append("killed by: a person, a tool, or because it did not stop in time. Docker says that it was not out of memory")
         return self._keep(f"{s.name} container", "\n".join(lines))
 
     def read_logs(self, service: str, lines: int = 60) -> str:

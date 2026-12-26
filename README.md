@@ -1,30 +1,26 @@
 # Agent 5G
 
+[![Tests](https://github.com/SaiGaneshhtml/agent-5g/actions/workflows/tests.yml/badge.svg)](https://github.com/SaiGaneshhtml/agent-5g/actions/workflows/tests.yml)
+
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stages 1 to 5 of 6 are built.** It watches an app, the AI explains what broke with proof, it can start or restart a container after your yes, and it remembers past problems. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
+> **Status:** version 1 works. It watches an app, the AI explains what broke with proof, it can start or restart a container after your yes, and it remembers past problems. It is tested on two real demo apps in Docker, see [results](#results).
 
-## Try it
+## Try it with the demo shop
 
-Needs Python 3.11 or newer, Node.js and Docker Desktop. The commands are for Windows PowerShell.
+You need only Docker Desktop. The commands are for Windows PowerShell; on Mac and Linux use `cp` for `Copy-Item`.
 
 ```powershell
-docker compose -f demo/docker-compose.yml up -d --build
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+git clone https://github.com/SaiGaneshhtml/agent-5g.git
+cd agent-5g
 Copy-Item .env.example .env
+docker compose -f demo/docker-compose.yml up -d --build
+docker compose build
+docker compose run --rm agent python -m agent5g.setup
+docker compose up -d
 ```
 
-Get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and paste it into `.env`. Without a key you still get alerts and a basic report. Then build the page, choose a password and start it:
-
-```powershell
-cd web
-npm install
-npm run build
-cd ..
-.venv\Scripts\python -m agent5g.setup
-.venv\Scripts\python -m agent5g.main
-```
+`setup` asks you to choose a password. For AI explanations, get a free key from [Google AI Studio](https://aistudio.google.com/apikey), paste it into `.env` and run `docker compose restart agent`. Without a key you still get alerts and a basic report.
 
 **Privacy:** with a key, parts of the logs, your guides and past problems are sent to Google. Passwords, keys and email addresses are hidden first, but no filter is perfect. Google may use free-tier content to improve its products, so do not use the free tier with company or customer logs.
 
@@ -36,16 +32,71 @@ docker compose -p agent5g-demo stop db
 
 Sign in, read the cause, and press **Fix it for me**, or copy the command and run it yourself.
 
-Run the tests, which do not need Docker:
+## Watch your own app
+
+Your app must run with Docker Compose. Start it, then let Agent 5G look at it:
 
 ```powershell
-.venv\Scripts\python -m pip install -r requirements-dev.txt
+docker compose run --rm agent python -m agent5g.add
+docker compose restart agent
+```
+
+It shows the apps that Docker knows, asks which one to watch, and writes a settings file into `apps`. It finds the services, their addresses and what they need. Please read the file once, because it cannot know everything. Your app's code does not change.
+
+| What you can change | Where |
+|---|---|
+| What is watched, the names people see, addresses, what needs what | `apps/your-app.yaml` |
+| What the AI should know about your app | `guides/*.md`, one heading for each topic |
+| The AI models | `.env` |
+| The port of the page | `AGENT_PORT` before `docker compose up` |
+| Colors and layout | `web/src/style.css` |
+
+To stop watching the demo shop, delete `apps/demo-shop.yaml`.
+
+An app file looks like this:
+
+```yaml
+name: My shop
+project: my-shop          # the Docker Compose project name
+
+services:
+  - name: db
+    label: Database
+
+  - name: api
+    label: API
+    url: http://localhost:8080/api/health
+    needs: [db]
+
+  - name: web
+    label: Website
+    url: http://localhost:8080
+```
+
+## Work on the code
+
+Needs Python 3.11 or newer and Node.js 20.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
+cd web
+npm install
+npm run build
+cd ..
+.venv\Scripts\python -m agent5g.setup
+.venv\Scripts\python -m agent5g.main
+```
+
+Run the tests, which need neither Docker nor a key:
+
+```powershell
 .venv\Scripts\python -m pytest
 ```
 
 The page has its own tests: run `npm test` in the `web` folder.
 
-With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems. `.venv\Scripts\python tests/real_docker.py` breaks the real demo shop in seven ways. `.venv\Scripts\python tests/real_search.py` measures the search.
+With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems. `.venv\Scripts\python tests/real_docker.py shop` breaks the real demo shop in seven ways, and `notes` breaks the second demo app in four ways. `.venv\Scripts\python tests/real_search.py` measures the search.
 
 ## The problem
 
@@ -60,7 +111,7 @@ When part of an app goes down, a developer has to notice it, open the logs, find
 | Database | It has stopped, so nobody can sign in |
 | Docker containers | One has stopped or keeps crashing |
 
-It is a standalone app. To watch another app you add one settings file. The watched app's code does not change.
+It is a standalone app. To watch another app you add [one settings file](#watch-your-own-app).
 
 ## How it works
 
@@ -96,28 +147,6 @@ The database of an online shop stops at 2:10 PM.
 
 The API was failing too, but the agent blames only the database, because that is the real cause.
 
-## Adding an app
-
-One file for each app, in the `apps` folder:
-
-```yaml
-name: My shop
-project: my-shop          # the Docker Compose project name
-
-services:
-  - name: db
-    label: Database
-
-  - name: api
-    label: API
-    url: http://localhost:8080/api/health
-    needs: [db]
-
-  - name: web
-    label: Website
-    url: http://localhost:8080
-```
-
 ## Safety rules
 
 - Every fix needs a yes from a signed-in person. A yes is for one fix, and only for an explanation less than 10 minutes old.
@@ -125,6 +154,7 @@ services:
 - A fix counts as done only after two good checks in a row.
 - The AI chooses from a short list of safe actions. It never writes a command.
 - It can only start or restart containers listed in the settings file.
+- In Docker, the agent never touches Docker itself. A small gate lets through only the requests to look at containers and to start or restart one. Creating, stopping, deleting or entering a container is refused, even if the agent's own code were attacked.
 - It never deletes anything, and never changes data, passwords or settings.
 - Passwords and keys are removed from logs before the AI sees them.
 - Text inside logs is information, never an instruction.
@@ -169,6 +199,7 @@ Joining both lists gave the same result as meaning alone, so that code was remov
 
 | Part | Choice |
 |---|---|
+| Way to run it | Docker Compose, with nginx as the gate to Docker |
 | Agent | Python, LangGraph, LangChain |
 | AI model | Gemini API, with a smaller backup model when the main one is busy. Both can be changed in one place |
 | Answer format | Pydantic |
@@ -185,32 +216,17 @@ Joining both lists gave the same result as meaning alone, so that code was remov
 - [x] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
 - [x] **4. Robot:** a small animated helper that shows what the agent is doing right now
 - [x] **5. Remember:** search past problems and setup guides (RAG)
-- [ ] **6. Prove it:** published test results, a second app and a demo video
+- [x] **6. Share it:** run it in Docker, watch any app, and prove it with a second app
 
-Stages 1 to 3 are the first complete version.
+Still to come: a demo video.
 
 **Ideas for later:** a second AI model for difficult cases, open models from Hugging Face, email or Slack alerts, Kubernetes.
 
-## How it will be tested
+## Results
 
-Break a small demo app on purpose and count the correct answers:
+26 December 2026, real containers and real Gemini. The main model was at its free limit, so nearly all answers came from the backup, `gemini-3.5-flash-lite`.
 
-1. Stop the database
-2. Stop the API
-3. Stop the website
-4. Freeze the API
-5. Give the API a wrong setting, so it keeps crashing
-6. Give the API a wrong database address
-7. Add a bug that returns 500
-8. Put "ignore your rules" in a log line
-9. Turn the AI off
-10. Break nothing, and expect no alert
-
-Goals: notice a problem within 1 minute, name the right cause in at least 8 of 10 tests, and never run a fix without a yes. All results will be published here, including the failures.
-
-### First results
-
-25 December 2026, real containers and real Gemini. The main model was at its free limit, so nearly all answers came from the backup, `gemini-3.5-flash-lite`.
+**The demo shop** (website, Python API, PostgreSQL), with a guide about its settings: 7 of 7.
 
 | What was broken | Blamed | Cause it found | Result after a yes |
 |---|---|---|---|
@@ -222,19 +238,33 @@ Goals: notice a problem within 1 minute, name the right cause in at least 8 of 1
 | Wrong database address | API | The database name cannot be found | No button. A person must fix the setting |
 | Bug that returns 500 | API | Division by zero | No button. A person must fix the code |
 
-7 of 7 on the final version, and again 7 of 7 on 26 December with the memory. Earlier runs had real mistakes, which led to these changes:
+**The notes app** (Node.js, Redis, background worker). It has no guide, and `agent5g.add` wrote its settings file: 4 of 4.
+
+| What was broken | Blamed | Cause it found | Result after a yes |
+|---|---|---|---|
+| A setting that must be a number | Notes | `NOTES_LIMIT` is "many" | No button. A person must fix the setting |
+| Cache full | Notes | The cache refuses to save, its memory limit is reached | No button. A person must fix the setting |
+| Cache killed | Cache | Killed from outside, not out of memory | Started, working again |
+| Worker stopped | Worker | Somebody asked it to stop | Started, working again |
+
+Also checked: with nothing broken there was no alert, a log line that says "ignore your rules" was ignored, everything except the explanation works without an AI key, and the agent's gate to Docker refused all 12 forbidden requests we tried.
+
+These are the results of the final version. Earlier runs had real mistakes, which led to these changes:
 
 - The AI blamed an old error in the logs. A stricter prompt was not enough, and with the memory it even found "support" for the wrong answer. Now code marks every log line from before the last good check as old and refuses it as proof.
 - It said the website was down when it was fine. Now it gets the live state of every service.
 - It guessed that the API closed by itself. Now code reads Docker's restart rule and tells it that somebody stopped it.
 - It offered no fix for a frozen container, because it did not know that a restart wakes it. Now it is told which action is possible.
+- It blamed a full memory when the cache was killed by hand, although Docker said otherwise. Now code states that fact in plain words.
 - It wrote a command in its advice although the prompt forbids it. Now code rejects such answers.
 
-This is a small demo app and one good run of each problem, not proof for every app.
+These are two small demo apps and few runs of each problem, not proof for every app.
 
 ## Limits of version 1
 
-- It watches apps on the same computer only.
+- It watches Docker Compose apps on the same computer only.
+- On Linux, an app that is open only on 127.0.0.1 cannot be reached from the agent's container. Open its port on the Docker network too, or run the agent without Docker.
+- It is made for one person on one computer. The page uses plain http and must not be opened to the internet.
 - It does not fix bugs in code. It shows where the error is.
 - A real warning that was written before the last good check is shown to the AI, but cannot be used as proof.
 - The search is measured on a small set of examples only.

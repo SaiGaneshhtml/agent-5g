@@ -1,0 +1,10 @@
+# Secrets and private data must never be baked into the image.
+.env
+*.db
+.git
+.venv
+**/node_modules
+**/__pycache__
+agent5g/page
+tests
+demo*
