@@ -36,3 +36,45 @@ summary { cursor: pointer; }
 .diary li { display: grid; gap: 2px; padding: 14px 0; border-top: 1px solid var(--line); } .diary { margin-top: 12px; }
 .problem.quiet { border: 1px solid var(--line); }
 .proof code { white-space: pre-wrap; }
+
+/* The robot. Its color says how things are, its movement says what it is doing. */
+.agent { display: flex; align-items: center; gap: 20px; margin-top: 16px; }
+.agent > div { min-width: 0; } .agent .headline { margin: 0; }
+button.small { min-height: 0; padding: 2px 8px; font-size: 14px; color: var(--soft); margin-top: 6px; }
+.doing { font-size: 18px; margin-top: 4px; overflow-wrap: anywhere; }
+.robot { --glow: var(--main); flex: none; overflow: visible; }
+.robot.happy, .robot.watching { --glow: var(--ok); } .robot.waiting, .robot.checking { --glow: var(--wait); }
+.robot.help { --glow: var(--bad); } .robot.lost, .robot.sleeping { --glow: var(--soft); }
+.robot .shell { fill: var(--card); stroke: var(--soft); stroke-width: 3; } .robot .screen { fill: #12171a; }
+.robot .eyes, .robot .lamp, .robot .heart, .robot .sign { fill: var(--glow); transition: fill .3s; }
+.robot.lost .eyes, .robot.sleeping .eyes { fill: #a0b0b9; stroke: #a0b0b9; }
+.robot .line { fill: none; stroke: var(--glow); stroke-width: 4; stroke-linecap: round; }
+.robot .eyes { --glow: #6cc5d9; } .robot.happy .eyes, .robot.watching .eyes { --glow: #63cf8c; }
+.robot.waiting .eyes, .robot.checking .eyes { --glow: #efb45f; } .robot.help .eyes { --glow: #ff9389; }
+.robot.lost .eyes, .robot.sleeping .eyes { --glow: #a0b0b9; }
+.robot .stem, .robot .arm, .robot .tool { fill: none; stroke: var(--soft); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.robot .tool { stroke: var(--main); } .robot .sign { font: 700 30px system-ui, sans-serif; } .robot .z { font-size: 20px; }
+.robot .shadow { fill: var(--line); }
+.robot .all, .robot .eyes, .robot .hand, .robot .sign { transform-box: view-box; }
+.robot .hand { transform-origin: 90px 95px; } .robot .eyes { transform-origin: 66px 53px; } .robot .sign { transform-origin: 116px 32px; }
+
+/* "moves" is only there when Windows or the person allows animation. */
+.robot.moves.watching .eyes { animation: look 7s infinite; }
+.robot.moves.checking .eyes { animation: look 1.6s infinite; }
+.robot.moves.looking .eyes { animation: read 1.8s infinite; } .robot.moves.looking .hand { animation: sweep 1.8s ease-in-out infinite; }
+.robot.moves.looking .lamp, .robot.moves.fixing .lamp { animation: blink 1s infinite; }
+.robot.moves.fixing .hand { animation: work .5s ease-in-out infinite alternate; }
+.robot.moves.waiting .hand { animation: wave 2.4s ease-in-out infinite; } .robot.moves.waiting .sign, .robot.moves.help .sign { animation: pop 2.4s infinite; }
+.robot.moves.happy .all { animation: hop .6s ease-in-out 3; }
+.robot.moves.sleeping .z { animation: drift 3s infinite; } .robot.moves.sleeping .two { animation-delay: 1s; }
+@keyframes look { 0%, 20%, 100% { transform: none; } 30%, 45% { transform: translateX(-6px); } 55%, 75% { transform: translateX(6px); } 85% { transform: scaleY(.1); } 88% { transform: none; } }
+@keyframes read { 0%, 100% { transform: translate(-4px, 2px); } 50% { transform: translate(6px, 2px); } }
+@keyframes sweep { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(8deg); } }
+@keyframes work { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+@keyframes wave { 0%, 40%, 100% { transform: none; } 10%, 30% { transform: rotate(-22deg); } 20% { transform: rotate(4deg); } }
+@keyframes pop { 0%, 40%, 100% { transform: none; } 20% { transform: scale(1.2); } }
+@keyframes hop { 50% { transform: translateY(-9px); } }
+@keyframes blink { 50% { opacity: .25; } }
+@keyframes drift { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
+@media (max-width: 520px) { .agent { gap: 12px; } .robot { width: 92px; height: 92px; } .headline { font-size: 22px; } button.small { min-height: 0; padding: 2px 8px; font-size: 14px; color: var(--soft); margin-top: 6px; }
+.doing { font-size: 16px; } }

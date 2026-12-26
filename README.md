@@ -2,7 +2,7 @@
 
 An AI agent that watches any app running in Docker. When something breaks, it finds the cause, explains it in plain words and offers to fix it. **Nothing is fixed without your yes.**
 
-> **Status: stages 1 to 3 of 6 are built.** It watches an app, the AI explains what broke with proof, and it can start or restart a container after your yes. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
+> **Status: stages 1 to 4 of 6 are built.** It watches an app, the AI explains what broke with proof, and it can start or restart a container after your yes. It is tested on a real demo shop in Docker, see [first results](#first-results). The rest of this page describes the full plan.
 
 ## Try it
 
@@ -42,6 +42,8 @@ Run the tests, which do not need Docker:
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest
 ```
+
+The page has its own tests: run `npm test` in the `web` folder.
 
 With a key, `.venv\Scripts\python tests/real_ai.py` asks the real Gemini to explain four problems. `.venv\Scripts\python tests/real_docker.py` breaks the real demo shop in seven ways.
 
@@ -158,7 +160,7 @@ The AI is not given one fixed prompt. It decides which tool to use next, reads t
 - [x] **1. Watch:** checks and a page with a green or red card for each part
 - [x] **2. Explain:** the AI reads the logs and explains the cause with proof
 - [x] **3. Fix:** copy the command or press "Fix it for me", with sign-in and a pause button
-- [ ] **4. Robot:** a small animated helper that shows what the agent is doing
+- [x] **4. Robot:** a small animated helper that shows what the agent is doing right now
 - [ ] **5. Remember:** search past problems and setup guides (RAG)
 - [ ] **6. Prove it:** published test results, a second app and a demo video
 

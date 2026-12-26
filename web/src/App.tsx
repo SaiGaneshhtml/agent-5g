@@ -1,20 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Problem, Service, State, Status, WatchedApp, day, getStatus, send, time } from './api';
+import { feel } from './mood';
 import { ProblemCard } from './ProblemCard';
+import { Robot } from './Robot';
 import { SignIn } from './SignIn';
 
 const WORDS: Record<State, string> = {
   ok: '✓ Working', broken: '✕ Broken', affected: '! Affected', checking: '… Checking again', starting: '… Starting', down: '– Down (paused)'
 };
-
-function headline({ apps, problems }: Status): string {
-  if (apps.some(a => !a.docker)) return 'Docker does not answer. Is Docker Desktop open?';
-  if (apps.some(a => !a.checked)) return 'Checking...';
-  const open = problems.filter(p => !p.ended);
-  if (open.length) return `${open.map(p => p.label).join(', ')} ${open.length === 1 ? 'is' : 'are'} not working.`;
-  if (apps.some(a => a.services.some(s => s.state !== 'ok'))) return 'Something changed. Checking again...';
-  return 'Everything is working.';
-}
 
 function ServiceCard({ service, docker }: { service: Service; docker: boolean }) {
   return (
@@ -55,7 +48,21 @@ function DiaryRow({ problem }: { problem: Problem }) {
   );
 }
 
+/** Follows the computer's own animation setting until the person chooses something else. */
+function useMoves(): [boolean, () => void] {
+  const [moves, setMoves] = useState(() => {
+    const chosen = localStorage.getItem('robot-moves');
+    return chosen ? chosen === 'yes' : !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const change = () => {
+    localStorage.setItem('robot-moves', moves ? 'no' : 'yes');
+    setMoves(!moves);
+  };
+  return [moves, change];
+}
+
 export function App() {
+  const [moves, changeMoves] = useMoves();
   const [status, setStatus] = useState<Status | null>(null);
   const [lost, setLost] = useState(false);
 
@@ -78,8 +85,8 @@ export function App() {
     return () => clearTimeout(timer);
   }, [refresh]);
 
-  const text = lost ? 'Agent 5G is not answering. Is it still running?' : status ? headline(status) : 'Checking...';
-  useEffect(() => { document.title = status?.problems.some(p => !p.ended) ? `Problem: ${text}` : 'Agent 5G'; }, [status, text]);
+  const { mood, headline, line } = feel(status, lost, Date.now());
+  useEffect(() => { document.title = status?.problems.some(p => !p.ended) ? `Problem: ${headline}` : 'Agent 5G'; }, [status, headline]);
 
   const open = status?.problems.filter(p => !p.ended) ?? [];
   const past = status?.problems.filter(p => p.ended) ?? [];
@@ -91,8 +98,15 @@ export function App() {
         <h1>Agent 5G</h1>
         {status?.signed_in && <button onClick={() => send('sign-out').finally(refresh)}>Sign out</button>}
       </div>
-      <p className="headline" role="status">{text}</p>
-      {checked && <p className="soft">Last check: {time(checked)}{status && !status.ai && '. AI is off: no key is set.'}</p>}
+      <div className="agent">
+        <Robot mood={mood} moves={moves} />
+        <div>
+          <p className="headline" role="status">{headline}</p>
+          <p className="doing">{line}</p>
+          {checked && <p className="soft">Last check: {time(checked)}{status && !status.ai && '. AI is off: no key is set.'}</p>}
+          <button className="small" onClick={changeMoves}>{moves ? 'Hold still' : 'Let me move'}</button>
+        </div>
+      </div>
 
       {status && !status.signed_in && <SignIn ready={status.password_ready} done={refresh} />}
       {status?.signed_in && open.map(p => <ProblemCard key={p.id} problem={p} refresh={refresh} />)}
